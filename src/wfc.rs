@@ -1,4 +1,5 @@
 ﻿use bevy::prelude::*;
+use bevy_inspector_egui::egui::IntoAtoms;
 use rand::prelude::{SliceRandom, ThreadRng};
 use rand::{random_range, rng};
 use std::cmp::Ordering;
@@ -18,8 +19,8 @@ struct WFCWorld {
 
 #[derive(Debug)]
 enum WFCWorldCollapseError {
-    CouldNotFindTile,
-    CouldNotFindNeighbor,
+    CouldNotFindTile(usize),
+    CouldNotFindNeighbor(usize),
     CouldNotFullyCollapse,
     CouldNotReduceTile(WFCTileStateReduceError),
 }
@@ -50,19 +51,20 @@ impl WFCWorld {
     pub fn collapse(&mut self) -> Result<Vec<Option<WithWFCType<WFCTile>>>, WFCWorldCollapseError> {
         while let Some((index, tile_state)) = self.collapse_lowest_cost_tile() {
             let mut reduce_queue = Vec::new();
-            let mut reduced_tiles = HashSet::new();
-            self.enqueue_neighbors(index, tile_state, &mut reduced_tiles, &mut reduce_queue);
+            let mut reduced_tiles = HashSet::from([index]);
+            self.enqueue_neighbors(index, tile_state, &reduced_tiles, &mut reduce_queue);
             while let Some((index, relative_position, tile_state)) = reduce_queue.pop() {
                 let neighbor = self
                     .data
                     .get(index)
-                    .ok_or_else(|| WFCWorldCollapseError::CouldNotFindNeighbor)?
+                    .ok_or_else(|| WFCWorldCollapseError::CouldNotFindNeighbor(index))?
                     .clone();
-                self.enqueue_neighbors(index, neighbor, &mut reduced_tiles, &mut reduce_queue);
                 self.data
                     .get_mut(index)
-                    .ok_or_else(|| WFCWorldCollapseError::CouldNotFindTile)?
+                    .ok_or_else(|| WFCWorldCollapseError::CouldNotFindTile(index))?
                     .reduce(relative_position.into(), &tile_state, &self.constraints)?;
+                reduced_tiles.insert(index);
+                self.enqueue_neighbors(index, neighbor, &reduced_tiles, &mut reduce_queue);
             }
         }
 
@@ -85,17 +87,17 @@ impl WFCWorld {
     }
 
     fn collapse_lowest_cost_tile(&mut self) -> Option<(usize, WFCTileState)> {
-        let (index, tile_set) = self
+        let mut open_tiles = self
             .data
             .iter()
-            .flat_map(|tile| match tile {
-                WFCTileState::Open(tile_set) => Some(tile_set),
+            .enumerate()
+            .flat_map(|(index, tile)| match tile {
+                WFCTileState::Open(tile_set) => Some((index, tile_set)),
                 _ => None,
             })
-            .enumerate()
-            .min()?;
-
-        println!("{:?}", index);
+            .collect::<Vec<_>>();
+        open_tiles.shuffle(&mut self.rng);
+        let (index, tile_set) = open_tiles.into_iter().min()?;
 
         let tile = tile_set.collapse(&mut self.rng);
 
@@ -110,8 +112,8 @@ impl WFCWorld {
         &self,
         index: usize,
         tile_state: WFCTileState,
-        reduced_tiles: &mut HashSet<usize>,
-        reduce_queue: &mut Vec<(usize, IVec3, WFCTileState)>,
+        reduced_tiles: &HashSet<usize>,
+        reduce_queue: &mut Vec<(usize, WFCConstraintNeighbor, WFCTileState)>,
     ) {
         let mut position = IVec3::ZERO;
         position.x = index as i32 / self.size.x as i32;
@@ -119,21 +121,19 @@ impl WFCWorld {
         position.y = rest / self.size.y as i32;
         position.z = rest % self.size.y as i32;
         let neighbors = vec![
-            (self.get_index(position + IVec3::Y), IVec3::Y),
-            (self.get_index(position - IVec3::Y), -IVec3::Y),
-            (self.get_index(position + IVec3::Z), IVec3::Z),
-            (self.get_index(position - IVec3::Z), -IVec3::Z),
-            (self.get_index(position + IVec3::X), IVec3::X),
-            (self.get_index(position - IVec3::X), -IVec3::X),
+            (self.get_index(position + IVec3::Y), WFCConstraintNeighbor::Top),
+            (self.get_index(position - IVec3::Y), WFCConstraintNeighbor::Bottom),
+            (self.get_index(position + IVec3::Z), WFCConstraintNeighbor::Back),
+            (self.get_index(position - IVec3::Z), WFCConstraintNeighbor::Front),
+            (self.get_index(position + IVec3::X), WFCConstraintNeighbor::Right),
+            (self.get_index(position - IVec3::X), WFCConstraintNeighbor::Left),
         ];
-
-        let current_checked_tiles = reduced_tiles.clone();
 
         for (index, relative_position) in
             neighbors
                 .into_iter()
                 .flat_map(|(index, relative_position)| match index {
-                    Some(index) if !current_checked_tiles.contains(&index) => {
+                    Some(index) if !reduced_tiles.contains(&index) => {
                         Some((index, relative_position))
                     }
                     _ => None,
@@ -144,16 +144,31 @@ impl WFCWorld {
     }
 
     fn get_index(&self, vec: IVec3) -> Option<usize> {
-        if vec.x < 0 || vec.y < 0 || vec.z < 0 {
+        if vec.x < 0
+            || vec.x >= self.size.x as i32
+            || vec.y < 0
+            || vec.y >= self.size.y as i32
+            || vec.z < 0
+            || vec.z >= self.size.z as i32
+        {
             return None;
         }
 
         return Some(
-            (vec.x as u32 * self.size.x + vec.y as u32 * self.size.y + vec.z as u32) as usize,
+            (vec.x as u32 * self.size.y * self.size.z + vec.y as u32 * self.size.z + vec.z as u32) as usize,
         );
+    }
+
+    pub fn get_position(&self, index: usize) -> UVec3 {
+        UVec3::new(
+            index as u32 / (self.size.y * self.size.z),
+            index as u32 % (self.size.y * self.size.z) / self.size.z,
+            index as u32 % (self.size.y * self.size.z) % self.size.z
+        )
     }
 }
 
+#[derive(Debug, Clone)]
 struct WFCConstraints(Vec<WFCConstraint>);
 
 impl WFCConstraints {
@@ -175,10 +190,10 @@ trait Contains<T> {
     fn contains(&self, other: &T) -> bool;
 }
 
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq, Debug)]
 struct WFCConstraint {
     type_id: String,
-    settings: WFCPossibleTileSettings,
+    tile: WFCPossibleTile,
     neighbors: WFCConstraintNeighbors,
 }
 
@@ -190,7 +205,7 @@ impl Contains<WFCTileState> for WFCConstraint {
                     return false;
                 };
 
-                self.settings.contains(settings)
+                self.tile.contains(settings)
             }
             WFCTileState::Collapsed(tile) => {
                 let Some(tile) = tile else {
@@ -201,16 +216,16 @@ impl Contains<WFCTileState> for WFCConstraint {
                     return false;
                 }
 
-                self.settings.contains(&tile.1)
+                self.tile.contains(&tile.1)
             }
         }
     }
 }
 
-#[derive(Clone, Eq, PartialEq, Deref)]
-struct WFCConstraintNeighbors(HashMap<WFCConstraintNeighbor, WFCTileSet>);
+#[derive(Clone, Eq, PartialEq, Deref, Debug, Default)]
+struct WFCConstraintNeighbors(HashMap<WFCConstraintNeighbor, Option<WFCTileSet>>);
 
-#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug)]
 enum WFCConstraintNeighbor {
     Top,
     Bottom,
@@ -220,21 +235,7 @@ enum WFCConstraintNeighbor {
     Back,
 }
 
-impl From<IVec3> for WFCConstraintNeighbor {
-    fn from(vec: IVec3) -> Self {
-        match (vec.x, vec.y, vec.z) {
-            (1, _, _) => WFCConstraintNeighbor::Right,
-            (-1, _, _) => WFCConstraintNeighbor::Left,
-            (_, 1, _) => WFCConstraintNeighbor::Top,
-            (_, -1, _) => WFCConstraintNeighbor::Bottom,
-            (_, _, 1) => WFCConstraintNeighbor::Front,
-            (_, _, -1) => WFCConstraintNeighbor::Back,
-            _ => panic!("Invalid neighbor"),
-        }
-    }
-}
-
-#[derive(Clone, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq, Debug)]
 enum WFCTileState {
     Open(WFCTileSet),
     Collapsed(Option<WithWFCType<WFCTile>>),
@@ -242,8 +243,7 @@ enum WFCTileState {
 
 #[derive(Debug)]
 enum WFCTileStateReduceError {
-    NoConstraintsForOther,
-    NoConstraintsForNeighbor,
+    NoConstraintsForOther(WFCConstraints, WFCTileState),
     AlreadyCollapsed,
 }
 
@@ -254,11 +254,11 @@ impl WFCTileState {
         other: &Self,
         constraints: &WFCConstraints,
     ) -> Result<(), WFCTileStateReduceError> {
-        let Some(mut subset) = constraints.get_subset(other) else {
-            return Err(WFCTileStateReduceError::NoConstraintsForOther);
-        };
+        let mut subset = constraints.get_subset(other).ok_or_else(|| {
+            WFCTileStateReduceError::NoConstraintsForOther(constraints.clone(), other.clone())
+        })?;
 
-        let Some(new_tile_set) = subset
+        let Some(new_tile_state) = subset
             .0
             .iter_mut()
             .flat_map(|constraint| {
@@ -266,17 +266,34 @@ impl WFCTileState {
                     .neighbors
                     .0
                     .get_mut(&neighbor)
-                    .and_then(|tile_set| {
+                    .map(|maybe_tile_set| {
+                        let Some(tile_set) = maybe_tile_set else {
+                            return WFCTileState::Collapsed(None);
+                        };
+
                         if tile_set.contains(self) {
-                            return Some(tile_set);
+                            return self.clone();
                         }
-                        None
+
+                        return WFCTileState::Open(tile_set.clone());
                     })
             })
-            .reduce(|acc, tile_set| {
-                for (type_id, settings) in tile_set.iter() {
-                    let Some(current_settings) = acc.0.get_mut(type_id) else {
-                        acc.0.insert(type_id.clone(), settings.clone());
+            .reduce(|mut acc, tile_state| {
+                if acc == tile_state {
+                    return acc;
+                }
+
+                let WFCTileState::Open(tile_set) = &mut acc else {
+                    return acc;
+                };
+
+                let WFCTileState::Open(next_tile_set) = tile_state else {
+                    return tile_state;
+                };
+
+                for (type_id, settings) in next_tile_set.iter() {
+                    let Some(current_settings) = tile_set.0.get_mut(type_id) else {
+                        tile_set.0.insert(type_id.clone(), settings.clone());
                         continue;
                     };
 
@@ -286,14 +303,10 @@ impl WFCTileState {
                 acc
             })
         else {
-            return Err(WFCTileStateReduceError::NoConstraintsForNeighbor);
+            return Ok(());
         };
 
-        let WFCTileState::Open(tile_set) = self else {
-            return Err(WFCTileStateReduceError::AlreadyCollapsed);
-        };
-
-        *tile_set = new_tile_set.clone();
+        *self = new_tile_state;
         Ok(())
     }
 }
@@ -301,8 +314,8 @@ impl WFCTileState {
 #[derive(Clone, Eq, PartialEq, Debug)]
 struct WithWFCType<T: Clone + Eq + PartialEq + Debug>(String, T);
 
-#[derive(Clone, Eq, PartialEq, Deref)]
-struct WFCTileSet(HashMap<String, WFCPossibleTileSettings>);
+#[derive(Clone, Eq, PartialEq, Deref, Debug)]
+struct WFCTileSet(HashMap<String, WFCPossibleTile>);
 
 impl WFCTileSet {
     pub fn collapse(&self, rng: &mut ThreadRng) -> Option<WithWFCType<WFCTile>> {
@@ -313,9 +326,9 @@ impl WFCTileSet {
         let mut items = self.0.iter().collect::<Vec<_>>();
         items.shuffle(rng);
 
-        let (id, value) = items.first().unwrap();
+        let (id, value) = items[0] as (&String, &WFCPossibleTile);
 
-        Some(WithWFCType(id.clone().clone(), value.collapse(rng)))
+        Some(WithWFCType(id.clone(), value.collapse(rng)))
     }
 }
 
@@ -329,7 +342,7 @@ impl Contains<WFCTileState> for WFCTileSet {
                 };
 
                 self.contains(tile)
-            },
+            }
         }
     }
 }
@@ -421,17 +434,14 @@ impl Ord for WFCTileSet {
     }
 }
 
-#[derive(Clone, Eq, PartialEq)]
-struct WFCPossibleTileSettings {
-    fill: WFCTileFill,
-    transform: WFCPossibleTileTransforms,
-}
+#[derive(Clone, Eq, PartialEq, Debug)]
+struct WFCPossibleTile(HashMap<WFCTileTransformAxis, WFCPossibleTileTransform>);
 
-impl WFCPossibleTileSettings {
+impl WFCPossibleTile {
     pub fn merge(&mut self, other: &Self) {
-        for (axis, transform_settings) in other.transform.0.iter() {
-            let Some(current_transform_settings) = self.transform.0.get_mut(axis) else {
-                self.transform.0.insert(axis.clone(), transform_settings.clone());
+        for (axis, transform_settings) in other.0.iter() {
+            let Some(current_transform_settings) = self.0.get_mut(axis) else {
+                self.0.insert(axis.clone(), transform_settings.clone());
                 continue;
             };
 
@@ -440,77 +450,62 @@ impl WFCPossibleTileSettings {
     }
 }
 
-#[derive(Clone, Eq, PartialEq, Deref)]
-struct WFCPossibleTileTransforms(HashMap<WFCTileTransformAxis, WFCPossibleTileTransformSettings>);
-
-impl Default for WFCPossibleTileTransforms {
+impl Default for WFCPossibleTile {
     fn default() -> Self {
         Self(HashMap::from([(
             WFCTileTransformAxis::default(),
-            WFCPossibleTileTransformSettings::default(),
+            WFCPossibleTileTransform::default(),
         )]))
     }
 }
 
-impl WFCPossibleTileSettings {
+impl WFCPossibleTile {
     pub fn collapse(&self, rng: &mut ThreadRng) -> WFCTile {
-        let mut items = self.transform.clone().0.into_iter().collect::<Vec<_>>();
+        let mut items = self.0.clone().into_iter().collect::<Vec<_>>();
         items.shuffle(rng);
         let slice = random_range(0..items.len());
 
-        let slice: &mut [(WFCTileTransformAxis, WFCPossibleTileTransformSettings)] =
-            &mut items[0..slice];
+        let slice: &mut [(WFCTileTransformAxis, WFCPossibleTileTransform)] = &mut items[0..slice];
         let transform = slice
             .iter()
             .map(|item| (item.0.clone(), item.1.collapse(rng)))
             .collect::<HashMap<WFCTileTransformAxis, WFCTileTransform>>();
 
-        WFCTile {
-            fill: self.fill.clone(),
-            transform,
-        }
-    }
-
-    fn apply_transforms(&self) -> HashSet<WFCTileFill> {
-        let mut fills: HashSet<WFCTileFill> = HashSet::new();
-        for (axis, transform_settings) in self.transform.iter() {
-            let transforms = transform_settings.to_tile_transforms();
-            for fill in fills.clone().iter() {
-                for transform in transforms.iter() {
-                    fills.insert(fill.apply_transform(axis, transform));
-                }
-            }
-            for transform in transforms.iter() {
-                fills.insert(self.fill.apply_transform(axis, transform));
-            }
-        }
-
-        fills
+        WFCTile(transform)
     }
 }
 
-impl Contains<Self> for WFCPossibleTileSettings {
+impl Contains<Self> for WFCPossibleTile {
     fn contains(&self, other: &Self) -> bool {
-        let fills = self.apply_transforms();
-        let other_fills = other.apply_transforms();
-        return other_fills.iter().all(|fill| fills.contains(fill));
+        other.0.iter().all(|(axis, other_transform)| {
+            let Some(transform_settings) = self.0.get(axis) else {
+                return false;
+            };
+
+            transform_settings.contains(other_transform)
+        })
     }
 }
 
-impl Contains<WFCTile> for WFCPossibleTileSettings {
+impl Contains<WFCTile> for WFCPossibleTile {
     fn contains(&self, other: &WFCTile) -> bool {
-        let fills = self.apply_transforms();
-        return fills.contains(&other.fill.apply_transforms(&other.transform));
+        other.0.iter().all(|(axis, other_transform)| {
+            let Some(transform) = self.0.get(axis) else {
+                return false;
+            };
+
+            transform.contains(other_transform)
+        })
     }
 }
 
-#[derive(Clone, Eq, PartialEq)]
-struct WFCPossibleTileTransformSettings {
+#[derive(Clone, Eq, PartialEq, Debug)]
+struct WFCPossibleTileTransform {
     mirrorable: bool,
     rotations: HashSet<WFCTileRotation>,
 }
 
-impl Default for WFCPossibleTileTransformSettings {
+impl Default for WFCPossibleTileTransform {
     fn default() -> Self {
         Self {
             mirrorable: false,
@@ -519,7 +514,7 @@ impl Default for WFCPossibleTileTransformSettings {
     }
 }
 
-impl WFCPossibleTileTransformSettings {
+impl WFCPossibleTileTransform {
     pub fn collapse(&self, rng: &mut ThreadRng) -> WFCTileTransform {
         let mut items = self.rotations.clone().into_iter().collect::<Vec<_>>();
         items.shuffle(rng);
@@ -559,140 +554,28 @@ impl WFCPossibleTileTransformSettings {
     }
 }
 
+impl Contains<Self> for WFCPossibleTileTransform {
+    fn contains(&self, other: &Self) -> bool {
+        if self.mirrorable < other.mirrorable {
+            return false;
+        }
+
+        other.rotations.is_subset(&self.rotations)
+    }
+}
+
+impl Contains<WFCTileTransform> for WFCPossibleTileTransform {
+    fn contains(&self, other: &WFCTileTransform) -> bool {
+        if self.mirrorable < other.mirrored {
+            return false;
+        }
+
+        self.rotations.contains(&other.rotation)
+    }
+}
+
 #[derive(Clone, Eq, PartialEq, Debug)]
-struct WFCTile {
-    transform: HashMap<WFCTileTransformAxis, WFCTileTransform>,
-    fill: WFCTileFill,
-}
-
-#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug)]
-struct WFCTileFill {
-    top: bool,
-    bottom: bool,
-    left: bool,
-    right: bool,
-    front: bool,
-    back: bool,
-    center: bool,
-}
-
-impl WFCTileFill {
-    pub fn apply_transforms(
-        &self,
-        transforms: &HashMap<WFCTileTransformAxis, WFCTileTransform>,
-    ) -> Self {
-        let mut fill = *self;
-        for (axis, transform) in transforms.iter() {
-            fill = fill.apply_transform(axis, transform);
-        }
-
-        fill
-    }
-    pub fn apply_transform(
-        &self,
-        axis: &WFCTileTransformAxis,
-        transform: &WFCTileTransform,
-    ) -> Self {
-        match axis {
-            WFCTileTransformAxis::Z => {
-                let mirrored = Self {
-                    front: transform.mirrored && self.back || self.front,
-                    back: transform.mirrored && self.front || self.back,
-                    ..self.clone()
-                };
-
-                match transform.rotation {
-                    WFCTileRotation::Deg0 => mirrored,
-                    WFCTileRotation::Deg90 => Self {
-                        top: mirrored.left,
-                        right: mirrored.top,
-                        bottom: mirrored.right,
-                        left: mirrored.bottom,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg180 => Self {
-                        top: mirrored.bottom,
-                        right: mirrored.left,
-                        bottom: mirrored.top,
-                        left: mirrored.right,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg270 => Self {
-                        top: mirrored.right,
-                        right: mirrored.bottom,
-                        bottom: mirrored.left,
-                        left: mirrored.top,
-                        ..self.clone()
-                    },
-                }
-            }
-            WFCTileTransformAxis::Y => {
-                let mirrored = Self {
-                    top: transform.mirrored && self.bottom || self.top,
-                    bottom: transform.mirrored && self.top || self.bottom,
-                    ..self.clone()
-                };
-
-                match transform.rotation {
-                    WFCTileRotation::Deg0 => mirrored,
-                    WFCTileRotation::Deg90 => Self {
-                        front: mirrored.left,
-                        right: mirrored.front,
-                        back: mirrored.right,
-                        left: mirrored.back,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg180 => Self {
-                        front: mirrored.back,
-                        right: mirrored.left,
-                        back: mirrored.front,
-                        left: mirrored.right,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg270 => Self {
-                        front: mirrored.right,
-                        right: mirrored.back,
-                        back: mirrored.left,
-                        left: mirrored.front,
-                        ..self.clone()
-                    },
-                }
-            }
-            WFCTileTransformAxis::X => {
-                let mirrored = Self {
-                    left: transform.mirrored && self.right || self.left,
-                    right: transform.mirrored && self.left || self.right,
-                    ..self.clone()
-                };
-
-                match transform.rotation {
-                    WFCTileRotation::Deg0 => mirrored,
-                    WFCTileRotation::Deg90 => Self {
-                        front: mirrored.top,
-                        bottom: mirrored.front,
-                        back: mirrored.bottom,
-                        top: mirrored.back,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg180 => Self {
-                        front: mirrored.back,
-                        bottom: mirrored.top,
-                        back: mirrored.front,
-                        top: mirrored.bottom,
-                        ..self.clone()
-                    },
-                    WFCTileRotation::Deg270 => Self {
-                        front: mirrored.bottom,
-                        bottom: mirrored.back,
-                        back: mirrored.top,
-                        top: mirrored.front,
-                        ..self.clone()
-                    },
-                }
-            }
-        }
-    }
-}
+struct WFCTile(HashMap<WFCTileTransformAxis, WFCTileTransform>);
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash, Default, Debug)]
 struct WFCTileTransform {
@@ -726,37 +609,29 @@ mod tests {
             UVec3::ONE * 3,
             WFCTileSet(HashMap::from([(
                 "Test".to_string(),
-                WFCPossibleTileSettings {
-                    fill: WFCTileFill {
-                        top: true,
-                        bottom: true,
-                        left: true,
-                        right: true,
-                        front: true,
-                        back: true,
-                        center: true,
-                    },
-                    transform: WFCPossibleTileTransforms::default(),
-                },
+                WFCPossibleTile::default(),
             )])),
             WFCConstraints(vec![WFCConstraint {
                 type_id: "Test".to_string(),
-                neighbors: WFCConstraintNeighbors(HashMap::default()),
-                settings: WFCPossibleTileSettings {
-                    fill: WFCTileFill {
-                        top: true,
-                        bottom: true,
-                        left: true,
-                        right: true,
-                        front: true,
-                        back: true,
-                        center: true,
-                    },
-                    transform: WFCPossibleTileTransforms::default(),
-                },
+                neighbors: WFCConstraintNeighbors(HashMap::from([(
+                    WFCConstraintNeighbor::Top,
+                    None,
+                )])),
+                tile: WFCPossibleTile::default(),
             }]),
         );
 
-        println!("{:?}", world.collapse())
+        let collapsed_world = world.collapse();
+
+        assert!(collapsed_world.is_ok());
+
+        let tiles_with_positions = collapsed_world.map(|tiles| {
+            tiles.iter().enumerate().map(|(index, tile)| {
+                (world.get_position(index), tile.clone())
+            }).collect::<Vec<_>>()
+        });
+
+        println!("{:?}", tiles_with_positions);
+
     }
 }
