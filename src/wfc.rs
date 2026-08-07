@@ -1,60 +1,198 @@
 ﻿use bevy::prelude::*;
-use bevy_inspector_egui::egui::IntoAtoms;
+use enum_iterator::{Sequence, all};
 use rand::prelude::{SliceRandom, ThreadRng};
 use rand::{random_range, rng};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::marker::Destruct;
+use std::hash::Hash;
+use std::marker::{Destruct, PhantomData};
 
 pub fn plugin(app: &mut App) {}
 
-struct WFCWorld {
+trait Contains<T> {
+    fn contains(&self, other: &T) -> bool;
+}
+
+trait WFCWorldBounds {
+    fn length(&self) -> usize;
+    fn get_position(&self, index: usize) -> Self;
+}
+
+trait WFCTilePosition<B: WFCWorldBounds> {
+    fn get_index(&self, position: Self, bounds: &B) -> Option<usize>;
+    fn from_world_bounds(bounds: B) -> Self;
+}
+
+trait WFCNeighbors<B: WFCWorldBounds, N: Clone + Eq + Hash + Debug> {
+    fn get_neighbors(&self, bounds: &B) -> Vec<(Option<usize>, N)>;
+}
+
+impl WFCWorldBounds for UVec3 {
+    fn length(&self) -> usize {
+        (self.x * self.y * self.z) as usize
+    }
+
+    fn get_position(&self, index: usize) -> Self {
+        Self::new(
+            index as u32 / (self.y * self.z),
+            index as u32 % (self.y * self.z) / self.z,
+            index as u32 % (self.y * self.z) % self.z,
+        )
+    }
+}
+
+impl WFCWorldBounds for UVec2 {
+    fn length(&self) -> usize {
+        (self.x * self.y) as usize
+    }
+
+    fn get_position(&self, index: usize) -> Self {
+        Self::new(index as u32 / self.y, index as u32 % self.y)
+    }
+}
+
+impl WFCTilePosition<UVec3> for IVec3 {
+    fn get_index(&self, position: Self, bounds: &UVec3) -> Option<usize> {
+        if position.x < 0
+            || position.x >= bounds.x as i32
+            || position.y < 0
+            || position.y >= bounds.y as i32
+            || position.z < 0
+            || position.z >= bounds.z as i32
+        {
+            return None;
+        }
+
+        return Some(
+            (position.x as u32 * bounds.y * bounds.z
+                + position.y as u32 * bounds.z
+                + position.z as u32) as usize,
+        );
+    }
+
+    fn from_world_bounds(bounds: UVec3) -> Self {
+        Self::new(bounds.x as i32, bounds.y as i32, bounds.z as i32)
+    }
+}
+
+impl<B, N, T> WFCNeighbors<B, N> for T
+where
+    B: WFCWorldBounds,
+    N: Copy + Clone + Eq + Hash + Debug + Into<T> + Sequence,
+    T: WFCTilePosition<B> + Clone + std::ops::Add<T, Output = T>,
+{
+    fn get_neighbors(&self, bounds: &B) -> Vec<(Option<usize>, N)> {
+        let mut neighbors = Vec::new();
+        for neighbor in all::<N>() {
+            let offset: Self = neighbor.into();
+            neighbors.push((self.get_index(self.clone() + offset, bounds), neighbor));
+        }
+
+        neighbors
+    }
+}
+
+impl WFCNeighbors<UVec3, WFCConstraintNeighbor3DCube> for IVec3 {
+    fn get_neighbors(&self, bounds: &UVec3) -> Vec<(Option<usize>, WFCConstraintNeighbor3DCube)> {
+        let mut neighbors = Vec::new();
+
+        for x in all::<WFCConstraintNeighbor3DCubeX>() {
+            for y in all::<WFCConstraintNeighbor3DCubeY>() {
+                for z in all::<WFCConstraintNeighbor3DCubeZ>() {
+                    let neighbor = WFCConstraintNeighbor3DCube(x, y, z);
+
+                    if neighbor == WFCConstraintNeighbor3DCube::CENTER {
+                        continue;
+                    }
+
+                    let offset: Self = neighbor.into();
+
+                    neighbors.push((self.get_index(self + offset, bounds), neighbor));
+                }
+            }
+        }
+
+        neighbors
+    }
+}
+
+impl WFCTilePosition<UVec2> for IVec2 {
+    fn get_index(&self, position: Self, bounds: &UVec2) -> Option<usize> {
+        if position.x < 0
+            || position.x >= bounds.x as i32
+            || position.y < 0
+            || position.y >= bounds.y as i32
+        {
+            return None;
+        }
+
+        return Some((position.x as u32 * bounds.y + position.y as u32) as usize);
+    }
+
+    fn from_world_bounds(bounds: UVec2) -> Self {
+        Self::new(bounds.x as i32, bounds.y as i32)
+    }
+}
+
+struct WFCWorld<B, N: Clone + Eq + Hash + Debug, T, A: Clone + Eq + Hash + Debug> {
+    phantom: PhantomData<(N, T)>,
     rng: ThreadRng,
-    size: UVec3,
-    tile_set: WFCTileSet,
-    constraints: WFCConstraints,
-    data: Vec<WFCTileState>,
+    bounds: B,
+    tile_set: WFCTileSet<A>,
+    constraints: WFCConstraints<N, A>,
+    data: Vec<WFCTileState<A>>,
 }
 
 #[derive(Debug)]
-enum WFCWorldCollapseError {
+enum WFCWorldCollapseError<N: Clone + Eq + Hash + Debug, A: Clone + Eq + Hash + Debug> {
     CouldNotFindTile(usize),
     CouldNotFindNeighbor(usize),
     CouldNotFullyCollapse,
-    CouldNotReduceTile(WFCTileStateReduceError),
+    CouldNotReduceTile(WFCTileStateReduceError<N, A>),
 }
 
-impl From<WFCTileStateReduceError> for WFCWorldCollapseError {
-    fn from(value: WFCTileStateReduceError) -> Self {
+impl<N: Clone + Eq + Hash + Debug, A: Clone + Eq + Hash + Debug> From<WFCTileStateReduceError<N, A>>
+    for WFCWorldCollapseError<N, A>
+{
+    fn from(value: WFCTileStateReduceError<N, A>) -> Self {
         Self::CouldNotReduceTile(value)
     }
 }
 
-impl WFCWorld {
-    pub fn new(size: UVec3, tile_set: WFCTileSet, constraints: WFCConstraints) -> Self {
+impl<B, N, T, A> WFCWorld<B, N, T, A>
+where
+    B: WFCWorldBounds,
+    N: Clone + Eq + Hash + Debug,
+    T: WFCTilePosition<B> + WFCNeighbors<B, N>,
+    A: Clone + Eq + Hash + Debug,
+{
+    pub fn new(bounds: B, tile_set: WFCTileSet<A>, constraints: WFCConstraints<N, A>) -> Self {
         let mut data = Vec::new();
 
-        for _ in 0..size.x * size.y * size.z {
+        for _ in 0..bounds.length() {
             data.push(WFCTileState::Open(tile_set.clone()));
         }
 
         Self {
+            phantom: PhantomData,
             rng: rng(),
-            size,
+            bounds,
             tile_set,
             constraints,
             data,
         }
     }
 
-    pub fn collapse(&mut self) -> Result<Vec<Option<WithWFCType<WFCTile>>>, WFCWorldCollapseError> {
+    pub fn collapse(
+        &mut self,
+    ) -> Result<Vec<Option<WithWFCType<WFCTile<A>>>>, WFCWorldCollapseError<N, A>> {
         while let Some((index, tile_state)) = self.collapse_lowest_cost_tile() {
             let mut reduce_queue = Vec::new();
             let mut reduced_tiles = HashSet::from([index]);
             self.enqueue_neighbors(index, tile_state, &reduced_tiles, &mut reduce_queue);
-            while let Some((index, relative_position, tile_state)) = reduce_queue.pop() {
-                let neighbor = self
+            while let Some((index, neighbor, tile_state)) = reduce_queue.pop() {
+                let neighbor_state = self
                     .data
                     .get(index)
                     .ok_or_else(|| WFCWorldCollapseError::CouldNotFindNeighbor(index))?
@@ -62,9 +200,9 @@ impl WFCWorld {
                 self.data
                     .get_mut(index)
                     .ok_or_else(|| WFCWorldCollapseError::CouldNotFindTile(index))?
-                    .reduce(relative_position.into(), &tile_state, &self.constraints)?;
+                    .reduce(neighbor, &tile_state, &self.constraints)?;
                 reduced_tiles.insert(index);
-                self.enqueue_neighbors(index, neighbor, &reduced_tiles, &mut reduce_queue);
+                self.enqueue_neighbors(index, neighbor_state, &reduced_tiles, &mut reduce_queue);
             }
         }
 
@@ -86,7 +224,7 @@ impl WFCWorld {
             .collect::<Vec<_>>())
     }
 
-    fn collapse_lowest_cost_tile(&mut self) -> Option<(usize, WFCTileState)> {
+    fn collapse_lowest_cost_tile(&mut self) -> Option<(usize, WFCTileState<A>)> {
         let mut open_tiles = self
             .data
             .iter()
@@ -111,68 +249,30 @@ impl WFCWorld {
     fn enqueue_neighbors(
         &self,
         index: usize,
-        tile_state: WFCTileState,
+        tile_state: WFCTileState<A>,
         reduced_tiles: &HashSet<usize>,
-        reduce_queue: &mut Vec<(usize, WFCConstraintNeighbor, WFCTileState)>,
+        reduce_queue: &mut Vec<(usize, N, WFCTileState<A>)>,
     ) {
-        let mut position = IVec3::ZERO;
-        position.x = index as i32 / self.size.x as i32;
-        let rest = index as i32 % self.size.x as i32;
-        position.y = rest / self.size.y as i32;
-        position.z = rest % self.size.y as i32;
-        let neighbors = vec![
-            (self.get_index(position + IVec3::Y), WFCConstraintNeighbor::Top),
-            (self.get_index(position - IVec3::Y), WFCConstraintNeighbor::Bottom),
-            (self.get_index(position + IVec3::Z), WFCConstraintNeighbor::Back),
-            (self.get_index(position - IVec3::Z), WFCConstraintNeighbor::Front),
-            (self.get_index(position + IVec3::X), WFCConstraintNeighbor::Right),
-            (self.get_index(position - IVec3::X), WFCConstraintNeighbor::Left),
-        ];
+        let position = self.bounds.get_position(index);
+        let neighbors = T::from_world_bounds(position).get_neighbors(&self.bounds);
 
-        for (index, relative_position) in
-            neighbors
-                .into_iter()
-                .flat_map(|(index, relative_position)| match index {
-                    Some(index) if !reduced_tiles.contains(&index) => {
-                        Some((index, relative_position))
-                    }
-                    _ => None,
-                })
+        for (index, neighbor) in neighbors
+            .into_iter()
+            .flat_map(|(index, neighbor)| match index {
+                Some(index) if !reduced_tiles.contains(&index) => Some((index, neighbor)),
+                _ => None,
+            })
         {
-            reduce_queue.push((index, relative_position, tile_state.clone()));
+            reduce_queue.push((index, neighbor, tile_state.clone()));
         }
-    }
-
-    fn get_index(&self, vec: IVec3) -> Option<usize> {
-        if vec.x < 0
-            || vec.x >= self.size.x as i32
-            || vec.y < 0
-            || vec.y >= self.size.y as i32
-            || vec.z < 0
-            || vec.z >= self.size.z as i32
-        {
-            return None;
-        }
-
-        return Some(
-            (vec.x as u32 * self.size.y * self.size.z + vec.y as u32 * self.size.z + vec.z as u32) as usize,
-        );
-    }
-
-    pub fn get_position(&self, index: usize) -> UVec3 {
-        UVec3::new(
-            index as u32 / (self.size.y * self.size.z),
-            index as u32 % (self.size.y * self.size.z) / self.size.z,
-            index as u32 % (self.size.y * self.size.z) % self.size.z
-        )
     }
 }
 
 #[derive(Debug, Clone)]
-struct WFCConstraints(Vec<WFCConstraint>);
+struct WFCConstraints<N: Eq + Hash, A: Eq + Hash>(Vec<WFCConstraint<N, A>>);
 
-impl WFCConstraints {
-    pub fn get_subset(&self, tile_state: &WFCTileState) -> Option<WFCConstraints> {
+impl<N: Clone + Eq + Hash + Debug, A: Clone + Eq + Hash + Debug> WFCConstraints<N, A> {
+    pub fn get_subset(&self, tile_state: &WFCTileState<A>) -> Option<WFCConstraints<N, A>> {
         let mut constraints = Vec::new();
         for constraint in self
             .0
@@ -186,19 +286,17 @@ impl WFCConstraints {
     }
 }
 
-trait Contains<T> {
-    fn contains(&self, other: &T) -> bool;
-}
-
 #[derive(Clone, Eq, PartialEq, Debug)]
-struct WFCConstraint {
+struct WFCConstraint<N: Eq + Hash, A: Eq + Hash> {
     type_id: String,
-    tile: WFCPossibleTile,
-    neighbors: WFCConstraintNeighbors,
+    tile: WFCPossibleTile<A>,
+    neighbors: WFCConstraintNeighbors<N, A>,
 }
 
-impl Contains<WFCTileState> for WFCConstraint {
-    fn contains(&self, other: &WFCTileState) -> bool {
+impl<N: Clone + Eq + Hash + Debug, A: Clone + Eq + Hash + Debug> Contains<WFCTileState<A>>
+    for WFCConstraint<N, A>
+{
+    fn contains(&self, other: &WFCTileState<A>) -> bool {
         match other {
             WFCTileState::Open(tile_set) => {
                 let Some(settings) = tile_set.0.get(&self.type_id) else {
@@ -223,10 +321,10 @@ impl Contains<WFCTileState> for WFCConstraint {
 }
 
 #[derive(Clone, Eq, PartialEq, Deref, Debug, Default)]
-struct WFCConstraintNeighbors(HashMap<WFCConstraintNeighbor, Option<WFCTileSet>>);
+struct WFCConstraintNeighbors<N: Eq + Hash, A: Eq + Hash>(HashMap<N, Option<WFCTileSet<A>>>);
 
-#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug)]
-enum WFCConstraintNeighbor {
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor3DCross {
     Top,
     Bottom,
     Left,
@@ -235,25 +333,170 @@ enum WFCConstraintNeighbor {
     Back,
 }
 
-#[derive(Clone, Eq, PartialEq, Debug)]
-enum WFCTileState {
-    Open(WFCTileSet),
-    Collapsed(Option<WithWFCType<WFCTile>>),
+impl Into<IVec3> for WFCConstraintNeighbor3DCross {
+    fn into(self) -> IVec3 {
+        match self {
+            WFCConstraintNeighbor3DCross::Top => IVec3::Y,
+            WFCConstraintNeighbor3DCross::Bottom => -IVec3::Y,
+            WFCConstraintNeighbor3DCross::Left => -IVec3::X,
+            WFCConstraintNeighbor3DCross::Right => IVec3::X,
+            WFCConstraintNeighbor3DCross::Front => IVec3::Z,
+            WFCConstraintNeighbor3DCross::Back => -IVec3::Z,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug)]
+struct WFCConstraintNeighbor3DCube(
+    WFCConstraintNeighbor3DCubeX,
+    WFCConstraintNeighbor3DCubeY,
+    WFCConstraintNeighbor3DCubeZ,
+);
+
+impl Into<IVec3> for WFCConstraintNeighbor3DCube {
+    fn into(self) -> IVec3 {
+        IVec3::new(self.0.into(), self.1.into(), self.2.into())
+    }
+}
+
+impl WFCConstraintNeighbor3DCube {
+    const CENTER: Self = Self(
+        WFCConstraintNeighbor3DCubeX::Center,
+        WFCConstraintNeighbor3DCubeY::Center,
+        WFCConstraintNeighbor3DCubeZ::Center,
+    );
+
+    pub fn new(
+        x: WFCConstraintNeighbor3DCubeX,
+        y: WFCConstraintNeighbor3DCubeY,
+        z: WFCConstraintNeighbor3DCubeZ,
+    ) -> Self {
+        let new = Self(x, y, z);
+
+        if new == Self::CENTER {
+            panic!("Center is not a neighbor");
+        }
+
+        new
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor3DCubeX {
+    Left,
+    Center,
+    Right,
+}
+
+impl Into<i32> for WFCConstraintNeighbor3DCubeX {
+    fn into(self) -> i32 {
+        match self {
+            WFCConstraintNeighbor3DCubeX::Left => -1,
+            WFCConstraintNeighbor3DCubeX::Center => 0,
+            WFCConstraintNeighbor3DCubeX::Right => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor3DCubeY {
+    Top,
+    Center,
+    Bottom,
+}
+
+impl Into<i32> for WFCConstraintNeighbor3DCubeY {
+    fn into(self) -> i32 {
+        match self {
+            WFCConstraintNeighbor3DCubeY::Top => 1,
+            WFCConstraintNeighbor3DCubeY::Center => 0,
+            WFCConstraintNeighbor3DCubeY::Bottom => -1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor3DCubeZ {
+    Front,
+    Center,
+    Back,
+}
+
+impl Into<i32> for WFCConstraintNeighbor3DCubeZ {
+    fn into(self) -> i32 {
+        match self {
+            WFCConstraintNeighbor3DCubeZ::Front => -1,
+            WFCConstraintNeighbor3DCubeZ::Center => 0,
+            WFCConstraintNeighbor3DCubeZ::Back => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor2DCross {
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+impl Into<IVec2> for WFCConstraintNeighbor2DCross {
+    fn into(self) -> IVec2 {
+        match self {
+            WFCConstraintNeighbor2DCross::Top => IVec2::Y,
+            WFCConstraintNeighbor2DCross::Bottom => -IVec2::Y,
+            WFCConstraintNeighbor2DCross::Left => -IVec2::X,
+            WFCConstraintNeighbor2DCross::Right => IVec2::X,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Sequence)]
+enum WFCConstraintNeighbor2DSquare {
+    Top,
+    Bottom,
+    Left,
+    Right,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+impl Into<IVec2> for WFCConstraintNeighbor2DSquare {
+    fn into(self) -> IVec2 {
+        match self {
+            WFCConstraintNeighbor2DSquare::Top => IVec2::Y,
+            WFCConstraintNeighbor2DSquare::Bottom => -IVec2::Y,
+            WFCConstraintNeighbor2DSquare::Left => -IVec2::X,
+            WFCConstraintNeighbor2DSquare::Right => IVec2::X,
+            WFCConstraintNeighbor2DSquare::TopLeft => IVec2::Y - IVec2::X,
+            WFCConstraintNeighbor2DSquare::TopRight => IVec2::Y + IVec2::X,
+            WFCConstraintNeighbor2DSquare::BottomLeft => -IVec2::Y - IVec2::X,
+            WFCConstraintNeighbor2DSquare::BottomRight => -IVec2::Y + IVec2::X,
+        }
+    }
+}
+
+#[derive(Component, Clone, Eq, PartialEq, Debug)]
+enum WFCTileState<A: Clone + Eq + PartialEq + Debug + Hash> {
+    Open(WFCTileSet<A>),
+    Collapsed(Option<WithWFCType<WFCTile<A>>>),
 }
 
 #[derive(Debug)]
-enum WFCTileStateReduceError {
-    NoConstraintsForOther(WFCConstraints, WFCTileState),
+enum WFCTileStateReduceError<N: Clone + Eq + Hash + Debug, A: Clone + Eq + Hash + Debug> {
+    NoConstraintsForOther(WFCConstraints<N, A>, WFCTileState<A>),
     AlreadyCollapsed,
 }
 
-impl WFCTileState {
-    pub fn reduce(
+impl<A: Clone + Eq + Hash + Debug> WFCTileState<A> {
+    pub fn reduce<N: Clone + Eq + Hash + Debug>(
         &mut self,
-        neighbor: WFCConstraintNeighbor,
+        neighbor: N,
         other: &Self,
-        constraints: &WFCConstraints,
-    ) -> Result<(), WFCTileStateReduceError> {
+        constraints: &WFCConstraints<N, A>,
+    ) -> Result<(), WFCTileStateReduceError<N, A>> {
         let mut subset = constraints.get_subset(other).ok_or_else(|| {
             WFCTileStateReduceError::NoConstraintsForOther(constraints.clone(), other.clone())
         })?;
@@ -315,10 +558,10 @@ impl WFCTileState {
 struct WithWFCType<T: Clone + Eq + PartialEq + Debug>(String, T);
 
 #[derive(Clone, Eq, PartialEq, Deref, Debug)]
-struct WFCTileSet(HashMap<String, WFCPossibleTile>);
+struct WFCTileSet<A: Eq + Hash>(HashMap<String, WFCPossibleTile<A>>);
 
-impl WFCTileSet {
-    pub fn collapse(&self, rng: &mut ThreadRng) -> Option<WithWFCType<WFCTile>> {
+impl<A: Clone + Eq + Hash + Debug> WFCTileSet<A> {
+    pub fn collapse(&self, rng: &mut ThreadRng) -> Option<WithWFCType<WFCTile<A>>> {
         if self.0.is_empty() {
             return None;
         }
@@ -326,14 +569,14 @@ impl WFCTileSet {
         let mut items = self.0.iter().collect::<Vec<_>>();
         items.shuffle(rng);
 
-        let (id, value) = items[0] as (&String, &WFCPossibleTile);
+        let (id, value) = items[0] as (&String, &WFCPossibleTile<A>);
 
         Some(WithWFCType(id.clone(), value.collapse(rng)))
     }
 }
 
-impl Contains<WFCTileState> for WFCTileSet {
-    fn contains(&self, other: &WFCTileState) -> bool {
+impl<A: Clone + Eq + Hash + Debug> Contains<WFCTileState<A>> for WFCTileSet<A> {
+    fn contains(&self, other: &WFCTileState<A>) -> bool {
         match other {
             WFCTileState::Open(tile_set) => self.contains(tile_set),
             WFCTileState::Collapsed(tile) => {
@@ -347,7 +590,7 @@ impl Contains<WFCTileState> for WFCTileSet {
     }
 }
 
-impl Contains<Self> for WFCTileSet {
+impl<A: Eq + Hash> Contains<Self> for WFCTileSet<A> {
     fn contains(&self, other: &Self) -> bool {
         other.0.iter().all(|(type_id, other_settings)| {
             let Some(settings) = self.0.get(type_id) else {
@@ -359,8 +602,8 @@ impl Contains<Self> for WFCTileSet {
     }
 }
 
-impl Contains<WithWFCType<WFCTile>> for WFCTileSet {
-    fn contains(&self, other: &WithWFCType<WFCTile>) -> bool {
+impl<A: Clone + Eq + Hash + Debug> Contains<WithWFCType<WFCTile<A>>> for WFCTileSet<A> {
+    fn contains(&self, other: &WithWFCType<WFCTile<A>>) -> bool {
         let Some(settings) = self.0.get(&other.0) else {
             return false;
         };
@@ -369,7 +612,7 @@ impl Contains<WithWFCType<WFCTile>> for WFCTileSet {
     }
 }
 
-impl PartialOrd for WFCTileSet {
+impl<A: Eq + PartialEq + Hash> PartialOrd for WFCTileSet<A> {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         self.0.len().partial_cmp(&other.0.len())
     }
@@ -391,7 +634,7 @@ impl PartialOrd for WFCTileSet {
     }
 }
 
-impl Ord for WFCTileSet {
+impl<A: Eq + Hash> Ord for WFCTileSet<A> {
     fn cmp(&self, other: &Self) -> Ordering {
         self.0.len().cmp(&other.0.len())
     }
@@ -435,9 +678,9 @@ impl Ord for WFCTileSet {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
-struct WFCPossibleTile(HashMap<WFCTileTransformAxis, WFCPossibleTileTransform>);
+struct WFCPossibleTile<A: Eq + Hash>(HashMap<A, WFCPossibleTileTransform>);
 
-impl WFCPossibleTile {
+impl<A: Eq + Hash + Clone> WFCPossibleTile<A> {
     pub fn merge(&mut self, other: &Self) {
         for (axis, transform_settings) in other.0.iter() {
             let Some(current_transform_settings) = self.0.get_mut(axis) else {
@@ -450,32 +693,32 @@ impl WFCPossibleTile {
     }
 }
 
-impl Default for WFCPossibleTile {
+impl<A: Eq + Hash + Default> Default for WFCPossibleTile<A> {
     fn default() -> Self {
         Self(HashMap::from([(
-            WFCTileTransformAxis::default(),
+            A::default(),
             WFCPossibleTileTransform::default(),
         )]))
     }
 }
 
-impl WFCPossibleTile {
-    pub fn collapse(&self, rng: &mut ThreadRng) -> WFCTile {
+impl<A: Eq + Hash + Clone> WFCPossibleTile<A> {
+    pub fn collapse(&self, rng: &mut ThreadRng) -> WFCTile<A> {
         let mut items = self.0.clone().into_iter().collect::<Vec<_>>();
         items.shuffle(rng);
         let slice = random_range(0..items.len());
 
-        let slice: &mut [(WFCTileTransformAxis, WFCPossibleTileTransform)] = &mut items[0..slice];
+        let slice: &mut [(A, WFCPossibleTileTransform)] = &mut items[0..slice];
         let transform = slice
             .iter()
             .map(|item| (item.0.clone(), item.1.collapse(rng)))
-            .collect::<HashMap<WFCTileTransformAxis, WFCTileTransform>>();
+            .collect::<HashMap<A, WFCTileTransform>>();
 
         WFCTile(transform)
     }
 }
 
-impl Contains<Self> for WFCPossibleTile {
+impl<A: Eq + Hash> Contains<Self> for WFCPossibleTile<A> {
     fn contains(&self, other: &Self) -> bool {
         other.0.iter().all(|(axis, other_transform)| {
             let Some(transform_settings) = self.0.get(axis) else {
@@ -487,8 +730,8 @@ impl Contains<Self> for WFCPossibleTile {
     }
 }
 
-impl Contains<WFCTile> for WFCPossibleTile {
-    fn contains(&self, other: &WFCTile) -> bool {
+impl<A: Eq + Hash> Contains<WFCTile<A>> for WFCPossibleTile<A> {
+    fn contains(&self, other: &WFCTile<A>) -> bool {
         other.0.iter().all(|(axis, other_transform)| {
             let Some(transform) = self.0.get(axis) else {
                 return false;
@@ -575,7 +818,7 @@ impl Contains<WFCTileTransform> for WFCPossibleTileTransform {
 }
 
 #[derive(Clone, Eq, PartialEq, Debug)]
-struct WFCTile(HashMap<WFCTileTransformAxis, WFCTileTransform>);
+struct WFCTile<A: Eq + Hash>(HashMap<A, WFCTileTransform>);
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash, Default, Debug)]
 struct WFCTileTransform {
@@ -584,12 +827,15 @@ struct WFCTileTransform {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Default)]
-enum WFCTileTransformAxis {
+enum WFCTileTransformAxis3D {
     #[default]
     X,
     Y,
     Z,
 }
+
+#[derive(Clone, Copy, Eq, PartialEq, Hash, Debug, Default)]
+struct WFCTileTransformAxisZ;
 
 #[derive(Clone, Copy, Eq, PartialEq, Hash, Default, Debug)]
 enum WFCTileRotation {
@@ -604,21 +850,88 @@ enum WFCTileRotation {
 mod tests {
     use super::*;
     #[test]
-    fn test_wfc() {
-        let mut world = WFCWorld::new(
-            UVec3::ONE * 3,
-            WFCTileSet(HashMap::from([(
-                "Test".to_string(),
-                WFCPossibleTile::default(),
-            )])),
-            WFCConstraints(vec![WFCConstraint {
-                type_id: "Test".to_string(),
-                neighbors: WFCConstraintNeighbors(HashMap::from([(
-                    WFCConstraintNeighbor::Top,
-                    None,
-                )])),
-                tile: WFCPossibleTile::default(),
-            }]),
+    fn test_wfc_2d() {
+        let mut world: WFCWorld<
+            UVec2,
+            WFCConstraintNeighbor2DCross,
+            IVec2,
+            WFCTileTransformAxisZ,
+        > = WFCWorld::new(
+            UVec2::ONE * 3,
+            WFCTileSet(HashMap::from([
+                ("Black".to_string(), WFCPossibleTile::default()),
+                ("White".to_string(), WFCPossibleTile::default()),
+            ])),
+            WFCConstraints(vec![
+                WFCConstraint {
+                    type_id: "Black".to_string(),
+                    neighbors: WFCConstraintNeighbors(HashMap::from([
+                        (
+                            WFCConstraintNeighbor2DCross::Top,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Bottom,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Left,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Right,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                    ])),
+                    tile: WFCPossibleTile::default(),
+                },
+                WFCConstraint {
+                    type_id: "White".to_string(),
+                    neighbors: WFCConstraintNeighbors(HashMap::from([
+                        (
+                            WFCConstraintNeighbor2DCross::Top,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Bottom,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Left,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor2DCross::Right,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                    ])),
+                    tile: WFCPossibleTile::default(),
+                },
+            ]),
         );
 
         let collapsed_world = world.collapse();
@@ -626,12 +939,141 @@ mod tests {
         assert!(collapsed_world.is_ok());
 
         let tiles_with_positions = collapsed_world.map(|tiles| {
-            tiles.iter().enumerate().map(|(index, tile)| {
-                (world.get_position(index), tile.clone())
-            }).collect::<Vec<_>>()
+            tiles
+                .iter()
+                .enumerate()
+                .map(|(index, tile)| (world.bounds.get_position(index), tile.clone()))
+                .collect::<Vec<_>>()
         });
 
         println!("{:?}", tiles_with_positions);
+    }
 
+    #[test]
+    fn test_wfc_3d() {
+        let mut world: WFCWorld<
+            UVec3,
+            WFCConstraintNeighbor3DCross,
+            IVec3,
+            WFCTileTransformAxis3D,
+        > = WFCWorld::new(
+            UVec3::ONE * 3,
+            WFCTileSet(HashMap::from([
+                ("Black".to_string(), WFCPossibleTile::default()),
+                ("White".to_string(), WFCPossibleTile::default()),
+            ])),
+            WFCConstraints(vec![
+                WFCConstraint {
+                    type_id: "Black".to_string(),
+                    neighbors: WFCConstraintNeighbors(HashMap::from([
+                        (
+                            WFCConstraintNeighbor3DCross::Top,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Bottom,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Left,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Right,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Front,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Back,
+                            Some(WFCTileSet(HashMap::from([(
+                                "White".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        )
+                    ])),
+                    tile: WFCPossibleTile::default(),
+                },
+                WFCConstraint {
+                    type_id: "White".to_string(),
+                    neighbors: WFCConstraintNeighbors(HashMap::from([
+                        (
+                            WFCConstraintNeighbor3DCross::Top,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Bottom,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Left,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Right,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Front,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        ),
+                        (
+                            WFCConstraintNeighbor3DCross::Back,
+                            Some(WFCTileSet(HashMap::from([(
+                                "Black".to_string(),
+                                WFCPossibleTile::default(),
+                            )]))),
+                        )
+                    ])),
+                    tile: WFCPossibleTile::default(),
+                },
+            ]),
+        );
+
+        let collapsed_world = world.collapse();
+
+        assert!(collapsed_world.is_ok());
+
+        let tiles_with_positions = collapsed_world.map(|tiles| {
+            tiles
+                .iter()
+                .enumerate()
+                .map(|(index, tile)| (world.bounds.get_position(index), tile.clone()))
+                .collect::<Vec<_>>()
+        });
+
+        println!("{:?}", tiles_with_positions);
     }
 }
