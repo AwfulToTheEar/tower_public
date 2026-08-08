@@ -3,6 +3,11 @@ name = "tower"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "editor"
+path = "src/editor/bin.rs"
+required-features = ["dev_native"]
+
 [dependencies]
 bevy = "0.19"
 avian3d = "0.7.0"
