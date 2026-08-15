@@ -5,7 +5,6 @@ mod dev_tools;
 mod map;
 mod player;
 mod post_processing;
-mod wfc;
 
 use avian3d::PhysicsPlugins;
 use bevy::camera::visibility::RenderLayers;

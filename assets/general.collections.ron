@@ -1,0 +1,56 @@
+({
+    "rooms": [
+        (
+            "rooms/room_r.gltf#Scene0",
+            Tile(WithWFCType(
+                "room_r",
+                WFCTile({
+                    X: WFCTileTransform (
+                        mirrored: false,
+                        rotation: Deg0
+                    )
+                })
+            ))
+        ),
+        (
+            "rooms/room_r_l.gltf#Scene0",
+            Tile(WithWFCType(
+                "room_r_l",
+                WFCTile({
+                    X: WFCTileTransform (
+                        mirrored: false,
+                        rotation: Deg0
+                    )
+                })
+            ))
+        ),
+        (
+            "rooms/room_r_l_b.gltf#Scene0",
+            Tile(WithWFCType(
+                "room_r_l_b",
+                WFCTile({
+                    X: WFCTileTransform (
+                        mirrored: false,
+                        rotation: Deg0
+                    ),
+                    Y: WFCTileTransform (
+                        mirrored: false,
+                        rotation: Deg90
+                    )
+                })
+            ))
+        ),
+        (
+            "rooms/room_r_l_b_f.gltf#Scene0",
+            PossibleTile(WithWFCType(
+                "room_r_l_b_f",
+                WFCPossibleTile({
+                    X: WFCPossibleTileTransform (
+                        mirrorable: true,
+                        rotations: [Deg0, Deg180]
+                    )
+                })
+            ))
+        ),
+    ]
+})

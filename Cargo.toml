@@ -9,9 +9,10 @@ path = "src/editor/bin.rs"
 required-features = ["dev_native"]
 
 [dependencies]
-bevy = "0.19"
+bevy = { version = "0.19", features = ["bevy_feathers"] }
 avian3d = "0.7.0"
-bevy_asset_loader = "0.27.0"
+bevy_common_assets = { version = "0.17.0", features = ["ron"] }
+bevy_asset_loader = { version = "0.27.0", features = ["standard_dynamic_assets"] }
 bevy-tnua = "0.32.0"
 bevy-tnua-avian3d = "0.12.1"
 bevy_enhanced_input = "0.26.0"
@@ -29,6 +30,9 @@ tracing = { version = "0.1", features = [
     "max_level_debug",
     "release_max_level_warn",
 ] }
+serde = { version = "^1.0", features = ["derive"] }
+
+wfc = { path = "crates/wfc" }
 
 [features]
 default = ["dev_native"]

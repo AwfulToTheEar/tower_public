@@ -9,6 +9,7 @@ pub fn plugin(app: &mut App) {
     app.add_input_context::<FlyCam>()
         .init_resource::<FlyCamSettings>()
         .add_observer(add_fly_cam_controls)
+        .add_observer(remove_fly_cam_controls)
         .add_observer(apply_move)
         .add_observer(stop_move)
         .add_observer(apply_rotate)
@@ -55,6 +56,10 @@ fn add_fly_cam_controls(event: On<Add, FlyCam>, mut commands: Commands) {
             )),
         ), Action::<Rotate>::new()]
     ));
+}
+
+fn remove_fly_cam_controls(event: On<Remove, FlyCam>, mut commands: Commands) {
+    commands.entity(event.entity).despawn_related::<Actions<FlyCam>>();
 }
 
 fn toggle_cursor(

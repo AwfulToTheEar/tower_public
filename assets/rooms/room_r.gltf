@@ -3,40 +3,23 @@
 		"generator":"Khronos glTF Blender I/O v5.2.39",
 		"version":"2.0"
 	},
-	"extensionsUsed":[
-		"KHR_lights_punctual"
-	],
-	"extensionsRequired":[
-		"KHR_lights_punctual"
-	],
-	"extensions":{
-		"KHR_lights_punctual":{
-			"lights":[
-				{
-					"color":[
-						1,
-						1,
-						1
-					],
-					"intensity":54351.41306588226,
-					"type":"point",
-					"name":"Light"
-				}
-			]
-		}
-	},
 	"scene":0,
 	"scenes":[
 		{
+			"extras":{
+				"skein":[
+					{
+						"editor::PreviewSize":20.0
+					}
+				]
+			},
 			"name":"Collection",
 			"nodes":[
 				0,
 				1,
 				2,
 				3,
-				4,
-				5,
-				6
+				4
 			]
 		}
 	],
@@ -84,40 +67,6 @@
 				-10,
 				0,
 				10
-			]
-		},
-		{
-			"extras":{
-				"skein":[
-					{
-						"api::Door":{}
-					}
-				]
-			},
-			"name":"Empty",
-			"translation":[
-				10,
-				0,
-				0
-			]
-		},
-		{
-			"extensions":{
-				"KHR_lights_punctual":{
-					"light":0
-				}
-			},
-			"name":"Light",
-			"rotation":[
-				-0.28416627645492554,
-				0.7269423007965088,
-				0.34203392267227173,
-				0.5232754945755005
-			],
-			"translation":[
-				4.076245307922363,
-				5.903861999511719,
-				-1.0054539442062378
 			]
 		}
 	],
