@@ -1,5 +1,5 @@
 ﻿use crate::general_controls::{ControlMode, GeneralControls, SelectCell};
-use crate::module::Cell;
+use crate::cell::Cell;
 use crate::select_mode::{MoveIndicatorAxis, Selected};
 use crate::utils::{select_cell_locked, select_cell_physics, select_entity, select_point};
 use crate::world::{GroundPlain, MainCamera};

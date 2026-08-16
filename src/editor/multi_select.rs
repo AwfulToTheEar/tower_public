@@ -5,7 +5,7 @@ use bevy::math::bounding::Aabb3d;
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use enum_iterator::Sequence;
-use crate::module::Cell;
+use crate::cell::Cell;
 use crate::select_mode::Selected;
 
 pub fn plugin(app: &mut App) {

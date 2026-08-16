@@ -2,33 +2,41 @@
     "rooms": [
         (
             "rooms/room_r.gltf#Scene0",
-            Tile(WithWFCType(
+            WithWFCType(
                 "room_r",
-                WFCTile({
+                Concrete(WFCConcreteTile({
                     X: WFCTileTransform (
                         mirrored: false,
                         rotation: Deg0
                     )
-                })
-            ))
+                }))
+            )
         ),
         (
             "rooms/room_r_l.gltf#Scene0",
-            Tile(WithWFCType(
+            WithWFCType(
                 "room_r_l",
-                WFCTile({
-                    X: WFCTileTransform (
-                        mirrored: false,
-                        rotation: Deg0
-                    )
-                })
-            ))
+                Possible(Concrete([
+                    WFCConcreteTile({
+                        X: WFCTileTransform (
+                            mirrored: false,
+                            rotation: Deg0
+                        )
+                    }),
+                    WFCConcreteTile({
+                        Y: WFCTileTransform (
+                            mirrored: true,
+                            rotation: Deg0
+                        )
+                    })
+                ]))
+            )
         ),
         (
             "rooms/room_r_l_b.gltf#Scene0",
-            Tile(WithWFCType(
+            WithWFCType(
                 "room_r_l_b",
-                WFCTile({
+                Concrete(WFCConcreteTile({
                     X: WFCTileTransform (
                         mirrored: false,
                         rotation: Deg0
@@ -37,20 +45,20 @@
                         mirrored: false,
                         rotation: Deg90
                     )
-                })
-            ))
+                }))
+            )
         ),
         (
             "rooms/room_r_l_b_f.gltf#Scene0",
-            PossibleTile(WithWFCType(
+            WithWFCType(
                 "room_r_l_b_f",
-                WFCPossibleTile({
+                Possible(Settings({
                     X: WFCPossibleTileTransform (
-                        mirrorable: true,
-                        rotations: [Deg0, Deg180]
+                     mirrorable: true,
+                     rotations: [Deg0, Deg180]
                     )
-                })
-            ))
+                }))
+            )
         ),
     ]
 })

@@ -1,22 +1,24 @@
 ﻿mod assets;
 mod build_mode;
+mod cell;
 mod flycam;
 mod general_controls;
-mod module;
+mod load;
 mod multi_select;
 mod multi_select_2d;
 mod multi_select_3d;
 mod preview;
 mod select_mode;
 mod single_select;
-mod ui;
 mod utils;
 mod world;
+mod ui;
 
 use avian3d::PhysicsPlugins;
 use avian3d::prelude::PhysicsDebugPlugin;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
+use bevy::settings::SettingsPlugin;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::EnhancedInputPlugin;
 use bevy_inspector_egui::bevy_egui::EguiPlugin;
@@ -27,6 +29,7 @@ fn main() {
     App::new()
         .add_plugins((
             DefaultPlugins,
+            SettingsPlugin::new("wfc.editor"),
             PhysicsPlugins::default(),
             EnhancedInputPlugin,
             PhysicsDebugPlugin,
@@ -46,6 +49,8 @@ fn main() {
             ui::plugin,
             assets::plugin,
             preview::plugin,
+            cell::plugin,
+            load::plugin,
         ))
         .add_observer(apply_render_layers_to_children)
         .run();

@@ -1,4 +1,4 @@
-﻿use crate::module::Cell;
+﻿use crate::cell::Cell;
 use avian3d::prelude::Collider;
 use bevy::ecs::VariantDefaults;
 use bevy::prelude::*;

@@ -1,5 +1,5 @@
 ﻿use crate::general_controls::ControlMode;
-use crate::module::Cell;
+use crate::cell::Cell;
 use crate::multi_select::{MultiSelectEndCell, MultiSelectStartCell, SelectArea};
 use crate::multi_select_3d::MultiSelect3D;
 use crate::select_mode::Selected;

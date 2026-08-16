@@ -1,10 +1,10 @@
 ﻿use crate::build_mode::BuildMode;
+use crate::cell::{Cell, CycleModule, Module, ModuleIndex, ModuleScene, Modules};
 use crate::flycam::FlyCam;
-use crate::module::Cell;
 use crate::multi_select::{
     MultiSelect, MultiSelectBetweenCell, MultiSelectEndCell, MultiSelectStartCell,
 };
-use crate::preview::{Preview, SelectedPreview};
+use crate::preview::{Preview, SelectedBuildPreview};
 use crate::select_mode::{SelectMode, Selected};
 use crate::single_select::SingleSelect;
 use crate::utils::select_cell_physics;
@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
 use enum_iterator::Sequence;
+use std::collections::HashMap;
 use wfc::prelude::{WFCInputTile, WFCTileTransformAxis3D};
 
 pub fn plugin(app: &mut App) {
@@ -32,6 +33,8 @@ pub fn plugin(app: &mut App) {
         .add_observer(set_ground_plain)
         .add_observer(fire_zoom)
         .add_observer(on_select_cell)
+        .add_observer(on_spawn_anything_cell)
+        .add_observer(on_spawn_modules_cell)
         .add_systems(OnEnter(ControlMode::Select), enter_select_mode)
         .add_systems(OnEnter(ControlMode::Build), enter_build_mode)
         .add_systems(OnEnter(SelectType::Multi), enter_multi_select)
@@ -71,6 +74,19 @@ struct Zoom;
 
 #[derive(Event)]
 pub struct SelectCell(pub IVec3);
+
+#[derive(Event)]
+pub struct SpawnAnythingCell {
+    pub cell: IVec3,
+    pub selected: bool,
+}
+
+#[derive(Event)]
+pub struct SpawnModulesCell {
+    pub modules: Modules,
+    pub cell: IVec3,
+    pub selected: bool,
+}
 
 #[derive(Resource, Default)]
 pub struct HoveringCell(pub Option<IVec3>);
@@ -304,7 +320,7 @@ fn on_select_cell(
     event: On<SelectCell>,
     mut commands: Commands,
     mode: Res<State<ControlMode>>,
-    q_previews: Query<&Preview, With<SelectedPreview>>,
+    q_previews: Query<&Preview, With<SelectedBuildPreview>>,
     q_selectables: Query<(Entity, &Transform), With<Cell>>,
 ) {
     match **mode {
@@ -326,46 +342,77 @@ fn on_select_cell(
                 commands.entity(entity).despawn()
             };
 
-            let Some(preview) = q_previews.iter().next() else {
-                commands.spawn_scene(bsn! {
-                    Name("Module")
-                    Transform {
-                        translation: {event.0.as_vec3()},
-                    }
-                    Visibility
-                    Cell
-                    WFCInputTile<WFCTileTransformAxis3D>
-                    Children [
-                        Transform {
-                            translation: {Vec3::ONE / 2.},
-                        }
-                        Collider::from(Cuboid::new(1.,1.,1.))
-                        Mesh3d(asset_value(Cuboid::new(1., 1., 1.)))
-                        MeshMaterial3d<StandardMaterial>(asset_value(StandardMaterial::from(Color::BLACK)))
-                    ]
+            if q_previews.is_empty() {
+                commands.trigger(SpawnAnythingCell {
+                    cell: event.0,
+                    selected: false,
                 });
 
                 return;
             };
 
-            commands.spawn_scene(bsn! {
-                Name("Module")
-                Transform {
-                    translation: {event.0.as_vec3()},
-                }
-                Visibility
-                Cell
-                Children [
-                    Transform {
-                        translation: {Vec3::ONE / 2.},
-                    }
-                    Collider::from(Cuboid::new(1.,1.,1.)),
-                    Transform {
-                        translation: {(Vec3::ONE - Vec3::Y) / 2.},
-                    }
-                    WorldAssetRoot({preview.scene.clone()})
-                ]
-            });
+            let modules = Modules(
+                q_previews
+                    .iter()
+                    .cloned()
+                    .map(|Preview { module, scene, .. }| (module.0, Module::new(scene, module.1)))
+                    .collect(),
+            );
+
+            commands.trigger(SpawnModulesCell {
+                cell: event.0,
+                selected: false,
+                modules,
+            })
         }
     };
+}
+
+fn on_spawn_modules_cell(event: On<SpawnModulesCell>, mut commands: Commands) {
+    let selected = event.selected.then(|| bsn! {Selected});
+    commands
+        .spawn_scene(bsn! {
+                    Name("Module")
+                    Transform {
+                        translation: {event.cell.as_vec3()},
+                    }
+                    {selected}
+                    Visibility
+                    Cell
+                    ModuleIndex
+                    CycleModule
+                    Children [
+                        Transform {
+                            translation: {Vec3::ONE / 2.},
+                        }
+                        Collider::from(Cuboid::new(1.,1.,1.)),
+                        ModuleScene
+                        Transform {
+                            translation: {(Vec3::ONE - Vec3::Y) / 2.},
+                        }
+                    ]
+                })
+        .insert(event.modules.clone());
+}
+
+fn on_spawn_anything_cell(event: On<SpawnAnythingCell>, mut commands: Commands) {
+    let selected = event.selected.then(|| bsn! {Selected});
+    commands.spawn_scene(bsn! {
+        Name("Module")
+        Transform {
+            translation: {event.cell.as_vec3()},
+        }
+        {selected}
+        Visibility
+        Cell
+        WFCInputTile<WFCTileTransformAxis3D>
+        Children [
+            Transform {
+                translation: {Vec3::ONE / 2.},
+            }
+            Collider::from(Cuboid::new(1.,1.,1.))
+            Mesh3d(asset_value(Cuboid::new(1., 1., 1.)))
+            MeshMaterial3d<StandardMaterial>(asset_value(StandardMaterial::from(Color::BLACK)))
+        ]
+    });
 }

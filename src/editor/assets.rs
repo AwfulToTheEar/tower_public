@@ -1,36 +1,51 @@
-﻿use crate::module::Module;
+﻿use crate::ui::FilePath;
 use bevy::dev_tools::states::log_transitions;
 use bevy::prelude::*;
 use bevy_asset_loader::prelude::*;
 use bevy_common_assets::ron::RonAssetPlugin;
 use std::collections::HashMap;
+use wfc::prelude::{WFCInput, WFCTile, WFCTileTransformAxis3D, WithWFCType};
 
 pub fn plugin(app: &mut App) {
-    app.add_plugins(RonAssetPlugin::<ModuleAssetCollections>::new(&[
+    app.add_plugins(RonAssetPlugin::<ModuleMetadataCollections>::new(&[
         "collections.ron",
     ]))
-    .init_state::<AssetState>()
+    .add_plugins(RonAssetPlugin::<
+        WFCInput<UVec3, IVec3, WFCTileTransformAxis3D>,
+    >::new(&["input.ron"]))
+    .init_state::<ModuleAssetState>()
+    .init_state::<InputAssetState>()
     .init_resource::<SelectedCollection>()
     .add_loading_state(
-        LoadingState::new(AssetState::default())
-            .load_collection::<AssetMetadata>()
-            .continue_to_state(AssetState::MetadataLoaded),
+        LoadingState::new(ModuleAssetState::default())
+            .load_collection::<ModuleMetadata>()
+            .continue_to_state(ModuleAssetState::MetadataLoaded),
     )
     .add_loading_state(
-        LoadingState::new(AssetState::DynamicAssetsSet)
-            .load_collection::<EditorAssets>()
-            .continue_to_state(AssetState::Loaded),
+        LoadingState::new(ModuleAssetState::DynamicAssetsSet)
+            .load_collection::<ModuleSceneAssets>()
+            .continue_to_state(ModuleAssetState::Loaded),
     )
-    .add_systems(OnEnter(AssetState::MetadataLoaded), handle_metadata_loaded)
+    .add_loading_state(
+        LoadingState::new(InputAssetState::DynamicAssetsSet)
+            .load_collection::<InputAsset>()
+            .continue_to_state(InputAssetState::Loaded),
+    )
+    .add_systems(OnEnter(InputAssetState::Loading), set_dynamic_input_assets)
     .add_systems(
-        OnEnter(AssetState::CollectionSelected),
+        OnEnter(ModuleAssetState::MetadataLoaded),
+        handle_metadata_loaded,
+    )
+    .add_systems(
+        OnEnter(ModuleAssetState::CollectionSelected),
         handle_collection_selected,
     )
-    .add_systems(Update, log_transitions::<AssetState>);
+    .add_systems(OnEnter(ModuleAssetState::Loaded), start_loading_input)
+    .add_systems(Update, log_transitions::<ModuleAssetState>);
 }
 
 #[derive(States, Eq, PartialEq, Clone, Hash, Debug, Default)]
-pub enum AssetState {
+pub enum ModuleAssetState {
     #[default]
     Loading,
     MetadataLoaded,
@@ -39,29 +54,64 @@ pub enum AssetState {
     Loaded,
 }
 
+#[derive(States, Eq, PartialEq, Clone, Hash, Debug, Default)]
+pub enum InputAssetState {
+    #[default]
+    Waiting,
+    Loading,
+    DynamicAssetsSet,
+    Loaded,
+}
+
 #[derive(Resource, Default)]
 pub struct SelectedCollection(pub Option<String>);
 
 #[derive(serde::Deserialize, Asset, TypePath)]
-pub struct ModuleAssetCollections(pub HashMap<String, Vec<(String, Module)>>);
+pub struct ModuleMetadataCollections(
+    pub HashMap<String, Vec<(String, WithWFCType<WFCTile<WFCTileTransformAxis3D>>)>>,
+);
 
 #[derive(AssetCollection, Resource)]
-pub struct AssetMetadata {
+pub struct ModuleMetadata {
     #[asset(path = "general.collections.ron")]
-    pub collections: Handle<ModuleAssetCollections>,
+    pub collections: Handle<ModuleMetadataCollections>,
 }
 
 #[derive(AssetCollection, Resource)]
-pub struct EditorAssets {
+pub struct ModuleSceneAssets {
     #[asset(key = "collection", collection(typed))]
     pub assets: Vec<Handle<WorldAsset>>,
 }
 
+#[derive(AssetCollection, Resource)]
+pub struct InputAsset {
+    #[asset(key = "input")]
+    pub input: Handle<WFCInput<UVec3, IVec3, WFCTileTransformAxis3D>>,
+}
+
+fn start_loading_input(mut next_asset_state: ResMut<NextState<InputAssetState>>) {
+    next_asset_state.set(InputAssetState::Loading);
+}
+
+fn set_dynamic_input_assets(
+    file_path: Res<FilePath>,
+    mut next_asset_state: ResMut<NextState<InputAssetState>>,
+    mut dynamic_assets: ResMut<DynamicAssets>,
+) {
+    dynamic_assets.register_asset(
+        "input",
+        Box::new(StandardDynamicAsset::File {
+            path: format!("{}.input.ron", file_path.0),
+        }),
+    );
+    next_asset_state.set(InputAssetState::DynamicAssetsSet);
+}
+
 fn handle_metadata_loaded(
-    mut next_asset_state: ResMut<NextState<AssetState>>,
+    mut next_asset_state: ResMut<NextState<ModuleAssetState>>,
     mut selected_collection: ResMut<SelectedCollection>,
-    asset_metadata: Res<AssetMetadata>,
-    asset_collections: Res<Assets<ModuleAssetCollections>>,
+    asset_metadata: Res<ModuleMetadata>,
+    asset_collections: Res<Assets<ModuleMetadataCollections>>,
 ) -> Result {
     let asset_path_collections = asset_collections
         .get(asset_metadata.collections.id())
@@ -69,15 +119,15 @@ fn handle_metadata_loaded(
 
     let first_asset_path_collection: &String = asset_path_collections.0.keys().next().ok_or("")?;
 
-    next_asset_state.set(AssetState::CollectionSelected);
+    next_asset_state.set(ModuleAssetState::CollectionSelected);
     selected_collection.0 = Some(first_asset_path_collection.clone());
     Ok(())
 }
 
 fn handle_collection_selected(
-    mut next_asset_state: ResMut<NextState<AssetState>>,
-    asset_metadata: Res<AssetMetadata>,
-    asset_path_collections: Res<Assets<ModuleAssetCollections>>,
+    mut next_asset_state: ResMut<NextState<ModuleAssetState>>,
+    asset_metadata: Res<ModuleMetadata>,
+    asset_path_collections: Res<Assets<ModuleMetadataCollections>>,
     selected_collection: Res<SelectedCollection>,
     mut dynamic_assets: ResMut<DynamicAssets>,
 ) -> Result {
@@ -99,7 +149,7 @@ fn handle_collection_selected(
 
     dynamic_assets.register_asset("collection", Box::new(assets));
 
-    next_asset_state.set(AssetState::DynamicAssetsSet);
+    next_asset_state.set(ModuleAssetState::DynamicAssetsSet);
 
     Ok(())
 }

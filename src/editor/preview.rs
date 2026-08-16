@@ -1,4 +1,4 @@
-﻿use crate::assets::{AssetMetadata, AssetState, EditorAssets, ModuleAssetCollections, SelectedCollection};
+﻿use crate::assets::{ModuleMetadata, ModuleAssetState, ModuleSceneAssets, ModuleMetadataCollections, SelectedCollection};
 use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -6,18 +6,18 @@ use bevy::render::render_resource::{
     Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
 use bevy_inspector_egui::bevy_egui::{EguiTextureHandle, EguiUserTextures};
-use crate::module::Module;
+use wfc::prelude::{WFCTile, WFCTileTransformAxis3D, WithWFCType};
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(OnEnter(AssetState::Loaded), spawn_previews)
+    app.add_systems(OnEnter(ModuleAssetState::Loaded), spawn_previews)
         .add_observer(shrink_preview_to_cell);
 }
 
-#[derive(Component, FromTemplate)]
+#[derive(Component, FromTemplate, Clone)]
 pub struct Preview {
     pub image: Handle<Image>,
     pub scene: Handle<WorldAsset>,
-    pub module: Module,
+    pub module: WithWFCType<WFCTile<WFCTileTransformAxis3D>>,
 }
 
 #[derive(Component, Reflect)]
@@ -26,14 +26,17 @@ pub struct Preview {
 pub struct PreviewSize(f32);
 
 #[derive(Component, Clone, Default)]
-pub struct SelectedPreview;
+pub struct SelectedBuildPreview;
+
+#[derive(Component, Clone, Default)]
+pub struct SelectedSelectPreview;
 
 fn spawn_previews(
     mut commands: Commands,
-    metadata: Res<AssetMetadata>,
+    metadata: Res<ModuleMetadata>,
     selected_collection: Res<SelectedCollection>,
-    editor_assets: Res<EditorAssets>,
-    asset_collections: Res<Assets<ModuleAssetCollections>>,
+    editor_assets: Res<ModuleSceneAssets>,
+    asset_collections: Res<Assets<ModuleMetadataCollections>>,
     mut images: ResMut<Assets<Image>>,
     mut egui_user_textures: ResMut<EguiUserTextures>,
 ) {
