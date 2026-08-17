@@ -4,6 +4,7 @@ use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_enhanced_input::prelude::*;
+use crate::ui::EguiPointer;
 
 pub fn plugin(app: &mut App) {
     app.add_input_context::<FlyCam>()
@@ -124,14 +125,11 @@ fn apply_rotate(
 
 fn trigger_rotate(
     mut commands: Commands,
-    mut mouse_motion: MessageReader<MouseMotion>,
+    egui_pointer: Res<EguiPointer>,
     s_window: Single<&Window, With<PrimaryWindow>>,
     rotate_action: Single<Entity, With<Action<Rotate>>>,
 ) {
-    let mut value = Vec2::ZERO;
-    for ev in mouse_motion.read() {
-        value += ev.delta;
-    }
+    let mut value = egui_pointer.delta;
 
     if s_window.height() < s_window.width() {
         let window_scale = s_window.height() / s_window.width();

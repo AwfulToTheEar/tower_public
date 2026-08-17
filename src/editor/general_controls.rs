@@ -16,6 +16,7 @@ use bevy_enhanced_input::prelude::*;
 use enum_iterator::Sequence;
 use std::collections::HashMap;
 use wfc::prelude::{WFCInputTile, WFCTileTransformAxis3D};
+use crate::ui::EguiPointer;
 
 pub fn plugin(app: &mut App) {
     app.add_input_context::<GeneralControls>()
@@ -252,25 +253,21 @@ fn fire_zoom(
 
 fn update_hovering_cell(
     spatial_query: SpatialQuery,
+    egui_pointer: Res<EguiPointer>,
     mut hovering_cell: ResMut<HoveringCell>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
-
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
 
     hovering_cell.0 = select_cell_physics(
         spatial_query,
         q_targets,
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         0,
         mode.should_select_hit_cell(),

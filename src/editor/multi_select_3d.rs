@@ -9,6 +9,7 @@ use avian3d::prelude::{Collider, SpatialQuery};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
+use crate::ui::EguiPointer;
 
 pub fn plugin(app: &mut App) {
     app.add_input_context::<MultiSelect3D>()
@@ -79,19 +80,15 @@ fn start_select(
 fn enter_select_start(
     mut commands: Commands,
     spatial_query: SpatialQuery,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_start: Option<Single<&mut Transform, With<MultiSelectStartCell>>>,
     q_selected_cells: Query<Entity, With<Selected>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
-
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
 
     for selected_cell in q_selected_cells.iter() {
         commands.entity(selected_cell).remove::<Selected>();
@@ -102,7 +99,7 @@ fn enter_select_start(
         q_targets,
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         0,
         mode.should_select_hit_cell(),
@@ -126,8 +123,8 @@ fn enter_select_start(
 
 fn enter_select_between(
     mut commands: Commands,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_start: Single<&Transform, With<MultiSelectStartCell>>,
     s_between: Option<
@@ -136,17 +133,13 @@ fn enter_select_between(
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let distance_to_ground =
         (s_start.translation * ground_plain.normal().abs()).element_sum() as i32;
 
     let Some(cell) = select_cell(
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         distance_to_ground,
     ) else {
@@ -169,8 +162,8 @@ fn enter_select_between(
 
 fn enter_select_end(
     mut commands: Commands,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_between: Single<&Transform, With<MultiSelectBetweenCell>>,
     s_end: Option<
@@ -179,14 +172,10 @@ fn enter_select_end(
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let Some(cell) = select_cell_locked(
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         s_between.translation,
     ) else {
@@ -209,26 +198,22 @@ fn enter_select_end(
 
 fn in_start_select(
     spatial_query: SpatialQuery,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
     mut next_state: ResMut<NextState<MultiSelect3DState>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_start: Single<&Transform, With<MultiSelectStartCell>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let Some(cell) = select_cell_physics(
         spatial_query,
         q_targets,
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         0,
         mode.should_select_hit_cell(),
@@ -245,17 +230,13 @@ fn in_start_select(
 }
 
 fn in_between_select(
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_start: Single<&Transform, With<MultiSelectStartCell>>,
     s_between: Single<(&mut Transform, &MultiSelectBetweenCell), Without<MultiSelectStartCell>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
-
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
 
     let distance_to_ground =
         (s_start.translation * ground_plain.normal().abs()).element_sum() as i32;
@@ -263,7 +244,7 @@ fn in_between_select(
     let Some(cell) = select_cell(
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         distance_to_ground,
     ) else {
@@ -281,22 +262,18 @@ fn in_between_select(
 }
 
 fn in_end_select(
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_between: Single<&Transform, With<MultiSelectBetweenCell>>,
     mut s_end: Single<&mut Transform, (With<MultiSelectEndCell>, Without<MultiSelectBetweenCell>)>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let Some(cell) = select_cell_locked(
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         s_between.translation,
     ) else {

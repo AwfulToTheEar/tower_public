@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
 use std::time::Duration;
+use crate::ui::EguiPointer;
 
 pub fn plugin(app: &mut App) {
     app.add_input_context::<SingleSelect>()
@@ -74,7 +75,7 @@ fn start_toggle_move_or_select(
     mut commands: Commands,
     spatial_query: SpatialQuery,
     time: Res<Time>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
+    egui_pointer: Res<EguiPointer>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_selected_move_indicator_axis: Option<
         Single<Entity, (With<MoveIndicatorAxis>, With<Selected>)>,
@@ -89,11 +90,7 @@ fn start_toggle_move_or_select(
 
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
-    if let Some(entity) = select_entity(spatial_query, camera, global_transform, cursor_position)
+    if let Some(entity) = select_entity(spatial_query, camera, global_transform, egui_pointer.position)
         && q_move_indicator_axis.contains(entity)
     {
         commands.entity(entity).insert(Selected);
@@ -140,7 +137,7 @@ fn complete_toggle_move_or_select(
 
 fn trigger_move_self_or_selection(
     mut commands: Commands,
-    mut mouse_motion: MessageReader<MouseMotion>,
+    egui_pointer: Res<EguiPointer>,
     s_toggle_move: Single<&Action<ToggleMoveOrSelect>>,
     s_selected_move_indicator_axis: Option<Single<(), (With<MoveIndicatorAxis>, With<Selected>)>>,
 ) {
@@ -148,10 +145,7 @@ fn trigger_move_self_or_selection(
         return;
     }
 
-    let mut accumulated_mouse_movement = Vec2::ZERO;
-    for ev in mouse_motion.read() {
-        accumulated_mouse_movement += ev.delta;
-    }
+    let accumulated_mouse_movement = egui_pointer.delta;
 
     match s_selected_move_indicator_axis {
         None => commands.trigger(TriggerMoveSelf(accumulated_mouse_movement)),
@@ -162,16 +156,14 @@ fn trigger_move_self_or_selection(
 fn trigger_move_self(
     event: On<TriggerMoveSelf>,
     mut commands: Commands,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_move: Single<Entity, With<Action<MoveSelf>>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
+    let cursor_position = egui_pointer.position;
 
     let current_ground_position =
         select_point(camera, global_transform, cursor_position, **ground_plain, 0)
@@ -196,16 +188,14 @@ fn trigger_move_self(
 fn trigger_move_selection(
     event: On<TriggerMoveSelection>,
     mut commands: Commands,
-    s_window: Single<&Window, With<PrimaryWindow>>,
+    egui_pointer: Res<EguiPointer>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_move: Single<Entity, With<Action<MoveSelection>>>,
     s_selected_move_indicator_axis: Single<(&Transform, &MoveIndicatorAxis), With<Selected>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
+    let cursor_position = egui_pointer.position;
 
     let (transform, axis) = s_selected_move_indicator_axis.into_inner();
 
@@ -255,25 +245,21 @@ fn apply_select(
     _: On<Fire<Select>>,
     mut commands: Commands,
     spatial_query: SpatialQuery,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     q_selected_cells: Query<Entity, With<Selected>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let Some(cell) = select_cell_physics(
         spatial_query,
         q_targets,
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         0,
         mode.should_select_hit_cell(),

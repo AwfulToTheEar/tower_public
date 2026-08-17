@@ -1,4 +1,6 @@
-﻿mod tiles;
+﻿mod camera_view;
+mod sidebar_left;
+mod tiles;
 
 use crate::cell::{Cell, Modules, Overwrite};
 use crate::general_controls::{ControlMode, SelectType};
@@ -30,21 +32,14 @@ use wfc::prelude::{
     WithWFCType,
 };
 
+pub use tiles::EguiPointer;
+
 pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins(tiles::plugin)
+    app.add_plugins((tiles::plugin, camera_view::plugin))
         .init_resource::<EguiViewport>()
-        .init_resource::<EguiTree>()
         .add_systems(
             EguiPrimaryContextPass,
-            (
-                setup_ui,
-                setup_left,
-                setup_right,
-                setup_top,
-                setup_bottom,
-                resize_viewport,
-            )
-                .chain(),
+            (setup_ui, setup_left, setup_right, setup_top, setup_bottom).chain(),
         );
 }
 
@@ -542,7 +537,7 @@ fn setup_bottom(
 
     let mut bottom = egui::Panel::bottom("bottom_panel")
         //.resizable(true)
-        .max_size(300.)
+        //.max_size(300.)
         .show_inside(viewport_ui, |ui| {
             ui.label("Bottom resizeable panel");
 
@@ -559,33 +554,4 @@ fn setup_bottom(
     bottom *= window.scale_factor();
 
     viewport.bottom = bottom;
-}
-
-fn resize_viewport(
-    viewport: Res<EguiViewport>,
-    window: Single<&mut Window, With<PrimaryWindow>>,
-    mut camera: Single<&mut Camera, With<MainCamera>>,
-) {
-    if viewport.ui.is_none() {
-        return;
-    }
-
-    let EguiViewport {
-        left,
-        right,
-        top,
-        bottom,
-        ..
-    } = *viewport;
-
-    let pos = UVec2::new(left as u32, top as u32);
-    let size = UVec2::new(window.physical_width(), window.physical_height())
-        - pos
-        - UVec2::new(right as u32, bottom as u32);
-
-    camera.viewport = Some(Viewport {
-        physical_position: pos,
-        physical_size: size,
-        ..default()
-    });
 }

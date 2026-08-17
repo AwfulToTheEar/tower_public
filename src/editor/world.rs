@@ -1,19 +1,24 @@
 ﻿use crate::flycam::FlyCam;
 use crate::general_controls::GeneralControls;
 use avian3d::prelude::*;
-use bevy::camera::CameraOutputMode;
 use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{CameraOutputMode, RenderTarget};
 use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::feathers::palette::{X_AXIS, Y_AXIS, Z_AXIS};
 use bevy::prelude::*;
-use bevy::render::render_resource::BlendState;
+use bevy::render::render_resource::{
+    BlendState, Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+};
 use bevy_enhanced_input::prelude::*;
-use bevy_inspector_egui::bevy_egui::{EguiGlobalSettings, PrimaryEguiContext};
+use bevy_inspector_egui::bevy_egui::{
+    EguiGlobalSettings, EguiTextureHandle, EguiUserTextures, PrimaryEguiContext,
+};
 use enum_iterator::Sequence;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(InfiniteGridPlugin)
         .init_state::<GroundPlain>()
+        .add_observer(on_add_main_camera)
         .add_systems(Startup, (world.spawn(), disable_equi_auto_create))
         .add_systems(
             Update,
@@ -21,12 +26,44 @@ pub fn plugin(app: &mut App) {
         );
 }
 
-#[derive(SceneComponent, Default, Clone)]
-pub struct MainCamera;
+#[derive(SceneComponent, Default, Clone, FromTemplate)]
+#[scene(MainCameraProps)]
+pub struct MainCamera(pub Handle<Image>);
+
+#[derive(Default)]
+pub struct MainCameraProps {
+    size: UVec2,
+}
 
 impl MainCamera {
-    fn scene() -> impl Scene {
+    fn scene(props: MainCameraProps) -> impl Scene {
+        let size = Extent3d {
+            width: props.size.x,
+            height: props.size.y,
+            ..default()
+        };
+
+        // This is the texture that will be rendered to.
+        let mut image = Image {
+            texture_descriptor: TextureDescriptor {
+                label: None,
+                size,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Bgra8UnormSrgb,
+                mip_level_count: 1,
+                sample_count: 1,
+                usage: TextureUsages::TEXTURE_BINDING
+                    | TextureUsages::COPY_DST
+                    | TextureUsages::RENDER_ATTACHMENT,
+                view_formats: &[],
+            },
+            ..default()
+        };
+
+        image.resize(size);
+
         bsn! {
+            Self(asset_value(image))
             Name("MainCamera")
             Camera3d
         }
@@ -120,12 +157,29 @@ fn world() -> impl SceneList {
             Transform {
                 rotation: {camera_transform.rotation},
             }
-            @MainCamera
+            @MainCamera {
+                @size: UVec2::new(1280, 720),
+            }
         ]
     }
 }
 
-fn disable_equi_auto_create(    mut egui_global_settings: ResMut<EguiGlobalSettings>,) {
+fn on_add_main_camera(
+    _: On<Add, MainCamera>,
+    mut commands: Commands,
+    mut egui_user_textures: ResMut<EguiUserTextures>,
+    s_main_camera: Single<(Entity, &MainCamera)>,
+) {
+    let (entity, main_camera) = s_main_camera.into_inner();
+
+    egui_user_textures.add_image(EguiTextureHandle::Strong(main_camera.0.clone()));
+
+    commands
+        .entity(entity)
+        .insert(RenderTarget::Image(main_camera.0.clone().into()));
+}
+
+fn disable_equi_auto_create(mut egui_global_settings: ResMut<EguiGlobalSettings>) {
     egui_global_settings.auto_create_primary_context = false;
 }
 

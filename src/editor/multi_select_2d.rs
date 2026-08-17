@@ -10,6 +10,7 @@ use bevy::math::bounding::Aabb3d;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
+use crate::ui::EguiPointer;
 
 pub fn plugin(app: &mut App) {
     app.add_input_context::<MultiSelect2D>()
@@ -45,24 +46,20 @@ fn start_select(
     _: On<Start<Select>>,
     mut commands: Commands,
     spatial_query: SpatialQuery,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
-
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
 
     let Some(cell) = select_cell_physics(
         spatial_query,
         q_targets,
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         0,
         mode.should_select_hit_cell(),
@@ -82,8 +79,8 @@ fn start_select(
 fn fire_select(
     _: On<Fire<Select>>,
     mut commands: Commands,
+    egui_pointer: Res<EguiPointer>,
     ground_plain: Res<State<GroundPlain>>,
-    s_window: Single<&Window, With<PrimaryWindow>>,
     s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
     s_start: Single<&Transform, With<MultiSelectStartCell>>,
     s_end: Option<Single<Entity, With<MultiSelectEndCell>>>,
@@ -91,17 +88,13 @@ fn fire_select(
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    let Some(cursor_position) = s_window.cursor_position() else {
-        return;
-    };
-
     let distance_to_ground =
         (s_start.translation * ground_plain.normal().abs()).element_sum() as i32;
 
     let Some(cell) = select_cell(
         camera,
         global_transform,
-        cursor_position,
+        egui_pointer.position,
         **ground_plain,
         distance_to_ground,
     ) else {
