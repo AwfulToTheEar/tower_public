@@ -15,6 +15,7 @@ use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
 use enum_iterator::Sequence;
 use std::collections::HashMap;
+use bevy::dev_tools::states::log_transitions;
 use wfc::prelude::{WFCInputTile, WFCTileTransformAxis3D};
 use crate::ui::EguiPointer;
 
@@ -36,6 +37,7 @@ pub fn plugin(app: &mut App) {
         .add_observer(on_select_cell)
         .add_observer(on_spawn_anything_cell)
         .add_observer(on_spawn_modules_cell)
+        .add_systems(Update, log_transitions::<ControlMode>)
         .add_systems(OnEnter(ControlMode::Select), enter_select_mode)
         .add_systems(OnEnter(ControlMode::Build), enter_build_mode)
         .add_systems(OnEnter(SelectType::Multi), enter_multi_select)
@@ -97,6 +99,7 @@ pub struct HoveringCell(pub Option<IVec3>);
     FlyCam,
     ContextActivity::<FlyCam>::INACTIVE,
     SingleSelect,
+    SelectMode,
 )]
 pub struct GeneralControls;
 

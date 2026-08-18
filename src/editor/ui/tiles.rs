@@ -1,91 +1,142 @@
-﻿use crate::ui::camera_view::{update_camera_view, CameraViewInner};
-use bevy::asset::uuid::Uuid;
-use bevy::camera::RenderTarget;
-use bevy::ecs::system::{SystemId, SystemState};
-use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
+﻿use crate::ui::camera_view::{setup_camera_view};
+use crate::ui::inspector::{setup_inspector};
+use crate::ui::module_settings::{setup_module_settings};
+use crate::ui::file_settings::{setup_file_settings};
+use crate::ui::top::setup_top;
+use bevy::ecs::system::{RunSystemOnce, SystemId};
 use bevy::prelude::*;
 use bevy_inspector_egui::egui;
-use bevy_inspector_egui::egui::{IntoAtoms, Ui, WidgetText};
-use egui_tiles::{Tile, TileId, Tree, UiResponse};
+use bevy_inspector_egui::egui::{Id, Response, Sense, Ui, UiBuilder, WidgetText, ahash};
+use egui_tiles::{
+    Container, Linear, LinearDir, Shares, SimplificationOptions, TabState, Tile, TileId, Tiles,
+    Tree, UiResponse,
+};
+use std::collections::HashMap;
+use impl_trait_for_tuples::impl_for_tuples;
 use polymorphic_enum::polymorphic_enum;
-use crate::ui::camera_view;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<EguiPointer>()
-        .init_resource::<EguiTree>()
-        .add_systems(PreUpdate, update_pane_data);
+        .init_resource::<EguiTree>();
 }
 
-#[derive(Resource, Default)]
+#[derive(Resource, Default, Debug)]
 pub struct EguiPointer {
     pub delta: Vec2,
     pub position: Vec2,
 }
 
-#[derive(Resource)]
-pub struct EguiTree(pub Tree<Pane>);
-
+#[derive(Clone)]
 pub struct Pane {
     id: i32,
-    pub builder: Option<Box<dyn Fn(&mut Ui, &mut PaneType) + Send + Sync>>,
-    system: SystemId<(), Box<dyn Fn(&mut Ui, &mut PaneType) + Send + Sync>>,
-    pub(crate) pane_type: PaneType,
+    pane_type: PaneType,
 }
 
-#[derive(Clone, Copy)]
-pub struct PaneHandlers {
-    pub(crate) build: SystemId<(), Box<dyn Fn(&mut Ui, &mut PaneType) + Send + Sync>>,
-    pub(crate) output: SystemId<In<PaneType>, PaneType>
+trait BuildPaneUi<M> {
+    fn build_ui(self, world: &mut World, ui: &mut Ui);
+}
+
+impl<M, T: IntoSystem<In<Ui>, Ui, M>> BuildPaneUi<M> for T {
+    fn build_ui(self, world: &mut World, ui: &mut Ui) {
+        let child_ui = ui.new_child(UiBuilder::new());
+        let Ok(output) = world.run_system_once_with(self, child_ui) else {
+            return;
+        };
+        ui.advance_cursor_after_rect(output.min_rect());
+    }
 }
 
 polymorphic_enum!(
-    trait ManagePaneHandlers {
-        fn set_handlers(&mut self, world: &mut World);
-        fn get_handlers(&self) -> Option<PaneHandlers>;
+    pub trait PaneBuilder {
+        fn setup_pane(&self, world: &mut World, ui: &mut Ui);
     }
-    
+
+    #[derive(Clone)]
     pub enum PaneType {
-        CameraView {
-            handlers: PaneHandlers,
-            inner: CameraViewInner
-        },
-        NoData,
+        CameraView,
+        ModuleSettings,
+        Inspector,
+        FileSettings,
     }
 );
 
-impl ManagePaneHandlers for CameraView {
-    fn set_handlers(&mut self, world: &mut World) {
-        self.handlers = self.inner.handlers(world);
-    }
-    fn get_handlers(&self) -> Option<PaneHandlers> {
-        Some(self.handlers)
+impl PaneBuilder for CameraView {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui) {
+        setup_top.build_ui(world, ui);
+        setup_camera_view.build_ui(world, ui);
     }
 }
 
-impl ManagePaneHandlers for NoData {
-    fn get_handlers(&self) -> Option<PaneHandlers> {
-        None
-    }   
+impl PaneBuilder for ModuleSettings {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui) {
+        setup_module_settings.build_ui(world, ui);
+    }
 }
+
+impl PaneBuilder for Inspector {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui) {
+        setup_inspector.build_ui(world, ui);
+    }
+}
+
+impl PaneBuilder for FileSettings {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui) {
+        setup_file_settings.build_ui(world, ui);
+    }
+}
+
+#[derive(Resource)]
+pub struct EguiTree(pub Tree<Pane>);
 
 impl FromWorld for EguiTree {
     fn from_world(world: &mut World) -> Self {
+        let mut next_id = 0;
+        let mut get_id = || {
+            let id = next_id;
+            next_id += 1;
+            id
+        };
+
         let camera_view_pane = Pane {
-            id: 0,
-            builder: None,
-            system: world.register_system(update_camera_view),
-            pane_type: PaneType::CameraView {
-                pointer_inputs: vec![],
-                cursor_last: None,
-            },
+            id: get_id(),
+            pane_type: CameraView.into(),
+        };
+
+        let module_settings_pane = Pane {
+            id: get_id(),
+            pane_type: ModuleSettings.into(),
+        };
+
+        let inspector_pane = Pane {
+            id: get_id(),
+            pane_type: Inspector.into(),
+        };
+
+        let file_settings_pane = Pane {
+            id: get_id(),
+            pane_type: FileSettings.into(),
         };
 
         let mut tiles = egui_tiles::Tiles::default();
 
-        let mut tabs = vec![];
-        tabs.push(tiles.insert_pane(camera_view_pane));
+        let module_settings = tiles.insert_pane(module_settings_pane);
 
-        let root = tiles.insert_tab_tile(tabs);
+        let inspector = tiles.insert_pane(inspector_pane);
+
+        let sidebar_left = tiles.insert_tab_tile(vec![module_settings, inspector]);
+
+        let main = tiles.insert_pane(camera_view_pane);
+
+        let sidebar_right = tiles.insert_pane(file_settings_pane);
+
+        let mut root_container = Linear::new(
+            LinearDir::Horizontal,
+            vec![sidebar_left, main, sidebar_right],
+        );
+
+        root_container.shares.set_share(main, 3.);
+
+        let root = tiles.insert_container(Container::Linear(root_container));
 
         let tree = egui_tiles::Tree::new("my_tree", root, tiles);
 
@@ -93,65 +144,23 @@ impl FromWorld for EguiTree {
     }
 }
 
-pub struct TreeBehaviour;
+pub struct TreeBehaviour<'a>(pub &'a mut World);
 
-impl egui_tiles::Behavior<Pane> for TreeBehaviour {
+impl<'a> egui_tiles::Behavior<Pane> for TreeBehaviour<'a> {
     fn tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText {
         format!("Pane {}", pane.id).into()
     }
 
     fn pane_ui(&mut self, ui: &mut Ui, tile_id: TileId, pane: &mut Pane) -> UiResponse {
-        ui.add(egui::Label::new(format!("Content of Pane {}", pane.id,)));
+        pane.pane_type.setup_pane(self.0, ui);
 
-        let Some(builder) = pane.builder.as_mut() else {
-            return egui_tiles::UiResponse::None;
-        };
+        egui_tiles::UiResponse::None
+    }
 
-        (builder)(ui, &mut pane.pane_type);
-
-        if ui
-            .add(egui::Button::new("Drag me!").sense(egui::Sense::drag()))
-            .drag_started()
-        {
-            egui_tiles::UiResponse::DragStarted
-        } else {
-            egui_tiles::UiResponse::None
+    fn simplification_options(&self) -> SimplificationOptions {
+        SimplificationOptions {
+            all_panes_must_have_tabs: true,
+            ..default()
         }
     }
-}
-
-fn update_pane_data(world: &mut World) -> Result {
-    let systems = world
-        .get_resource_mut::<EguiTree>()
-        .unwrap()
-        .0
-        .tiles
-        .tiles()
-        .flat_map(|tile| match tile {
-            Tile::Pane(pane) => Some(pane.system.clone()),
-            _ => None,
-        })
-        .collect::<Vec<_>>();
-
-    let builders = systems
-        .iter()
-        .flat_map(|system| world.run_system(system.clone()).ok())
-        .collect::<Vec<_>>();
-
-    for (builder, pane) in builders.into_iter().zip(
-        world
-            .get_resource_mut::<EguiTree>()
-            .unwrap()
-            .0
-            .tiles
-            .tiles_mut()
-            .flat_map(|tile| match tile {
-                Tile::Pane(pane) => Some(pane),
-                _ => None,
-            }),
-    ) {
-        pane.builder = Some(builder);
-    }
-
-    Ok(())
 }

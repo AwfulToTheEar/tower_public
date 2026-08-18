@@ -185,12 +185,10 @@ pub fn polymorphic_enum(input: TokenStream) -> TokenStream {
 
     let trait_name = &trait_item.ident;
 
-    let trait_vis = &trait_item.vis;
-
     // Generate the output.
     let output = quote::quote! {
         #(#trait_attrs)*
-        #trait_vis #trait_item
+        #trait_item
 
         #(#structs)*
 

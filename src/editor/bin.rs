@@ -18,7 +18,8 @@ use avian3d::PhysicsPlugins;
 use avian3d::prelude::PhysicsDebugPlugin;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
-use bevy::settings::SettingsPlugin;
+use bevy::settings::{SaveSettingsSync, SettingsPlugin};
+use bevy::window::WindowCloseRequested;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::EnhancedInputPlugin;
 use bevy_inspector_egui::bevy_egui::EguiPlugin;
@@ -53,7 +54,17 @@ fn main() {
             load::plugin,
         ))
         .add_observer(apply_render_layers_to_children)
+        .add_systems(Update, on_window_close)
         .run();
+}
+
+fn on_window_close(mut close: MessageReader<WindowCloseRequested>, mut commands: Commands) {
+    // Save settings immediately, then quit.
+    if let Some(_close_event) = close.read().next() {
+        info!("Saving settings...");
+        commands.queue(SaveSettingsSync::IfChanged);
+        commands.write_message(AppExit::Success);
+    }
 }
 
 pub fn apply_render_layers_to_children(

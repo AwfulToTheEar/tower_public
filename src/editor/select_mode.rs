@@ -71,6 +71,8 @@ fn start_delete(
     mut commands: Commands,
     q_selected_cells: Query<Entity, With<Selected>>,
 ) {
+    info!("Deleting selected cells");
+
     for selected_cell in q_selected_cells.iter() {
         commands.entity(selected_cell).despawn();
     }
