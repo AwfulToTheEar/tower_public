@@ -128,8 +128,13 @@ fn trigger_rotate(
     egui_pointer: Res<EguiPointer>,
     s_window: Single<&Window, With<PrimaryWindow>>,
     rotate_action: Single<Entity, With<Action<Rotate>>>,
+    mut mouse_motion: MessageReader<MouseMotion>,
 ) {
-    let mut value = egui_pointer.delta;
+    let mut value = Vec2::ZERO;
+
+    for mouse_motion in mouse_motion.read() {
+        value += mouse_motion.delta;
+    }
 
     if s_window.height() < s_window.width() {
         let window_scale = s_window.height() / s_window.width();

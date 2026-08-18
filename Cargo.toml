@@ -18,11 +18,11 @@ bevy-tnua-avian3d = "0.12.1"
 bevy_enhanced_input = "0.26.0"
 bevy_tweening = "0.16.0"
 bevy-inspector-egui = "0.37.0"
-egui_tiles = "0.15.0"
+egui_tiles = { version = "0.15.0", features = ["serde"] }
 bevy_skein = "0.6"
 rand = "^0.10"
 enum-iterator = "2.3.0"
-polymorphic_enum = { path = "external_crates/polymorphic_enum" }
+polymorphic_enum = { path = "crates/polymorphic_enum" }
 impl-trait-for-tuples = "0.2.3"
 # Set max log levels. This helps avoid unwanted low-severity log spam, which can affect performance.
 log = { version = "0.4", features = [

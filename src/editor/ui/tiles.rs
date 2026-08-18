@@ -1,19 +1,20 @@
-﻿use crate::ui::camera_view::{CameraView};
-use crate::ui::inspector::{Inspector};
-use crate::ui::module_settings::{ModuleSettings};
-use crate::ui::file_settings::{FileSettings};
+﻿use crate::ui::camera_view::CameraView;
+use crate::ui::file_settings::FileSettings;
+use crate::ui::inspector::Inspector;
+use crate::ui::module_settings::ModuleSettings;
+use bevy::ecs::resource::IsResource;
 use bevy::ecs::system::{RunSystemError, RunSystemOnce};
 use bevy::prelude::*;
+use bevy::settings::{ReflectSettingsGroup, SettingsGroup};
 use bevy_inspector_egui::egui::{Ui, WidgetText};
-use egui_tiles::{
-    Container, Linear, LinearDir, SimplificationOptions, TileId,
-    Tree, UiResponse,
-};
+use egui_tiles::{Container, Linear, LinearDir, SimplificationOptions, TileId, Tree, UiResponse};
 use polymorphic_enum::polymorphic_enum;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<EguiPointer>()
-        .init_resource::<EguiTree>();
+        .init_resource::<EguiTree>()
+        .add_systems(Startup, load_egui_tree_serialized)
+        .add_systems(Update, sync_egui_tree_serialized);
 }
 
 #[derive(Resource, Default, Debug)]
@@ -22,19 +23,29 @@ pub struct EguiPointer {
     pub position: Vec2,
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Pane {
-    pub id: i32,
+    pub name: String,
     pub pane_type: PaneType,
 }
 
-pub(crate) fn build_pane_ui<'a, M, T: IntoSystem<(InMut<'a, Ui>, InMut<'a, Pane>), (), M>>(system: T, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
+pub(crate) fn build_pane_ui<'a, M, T: IntoSystem<(InMut<'a, Ui>, InMut<'a, Pane>), (), M>>(
+    system: T,
+    world: &mut World,
+    ui: &mut Ui,
+    pane: &mut Pane,
+) -> Result<(), RunSystemError> {
     world.run_system_once_with(system, (ui, pane))
 }
 
 polymorphic_enum!(
     pub trait PaneBuilder {
-        fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError>;
+        fn setup_pane(
+            &self,
+            world: &mut World,
+            ui: &mut Ui,
+            pane: &mut Pane,
+        ) -> Result<(), RunSystemError>;
     }
 
     use CameraView;
@@ -42,51 +53,41 @@ polymorphic_enum!(
     use Inspector;
     use FileSettings;
 
-    #[derive(Clone)]
-    struct Struct;
-
-    #[derive(Clone)]
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     pub enum PaneType {
-        CameraView {
-            pub cursor_last: Option<Vec2>,
-        },
+        CameraView { pub cursor_last: Option<Vec2> },
         ModuleSettings,
         Inspector,
         FileSettings,
     }
 );
 
-#[derive(Resource)]
+#[derive(Resource, SettingsGroup, Reflect, Default)]
+#[reflect(Resource, SettingsGroup, Default)]
+pub struct EguiTreeSerialized(String);
+
+#[derive(Resource, serde::Serialize, serde::Deserialize)]
 pub struct EguiTree(pub Tree<Pane>);
 
 impl FromWorld for EguiTree {
     fn from_world(world: &mut World) -> Self {
-        let mut next_id = 0;
-        let mut get_id = || {
-            let id = next_id;
-            next_id += 1;
-            id
-        };
-
         let camera_view_pane = Pane {
-            id: get_id(),
-            pane_type: CameraView {
-                cursor_last: None,
-            }.into(),
+            name: "Camera View".to_string(),
+            pane_type: CameraView { cursor_last: None }.into(),
         };
 
         let module_settings_pane = Pane {
-            id: get_id(),
+            name: "Module Settings".to_string(),
             pane_type: ModuleSettings.into(),
         };
 
         let inspector_pane = Pane {
-            id: get_id(),
+            name: "Inspector".to_string(),
             pane_type: Inspector.into(),
         };
 
         let file_settings_pane = Pane {
-            id: get_id(),
+            name: "File Settings".to_string(),
             pane_type: FileSettings.into(),
         };
 
@@ -121,7 +122,7 @@ pub struct TreeBehaviour<'a>(pub &'a mut World);
 
 impl<'a> egui_tiles::Behavior<Pane> for TreeBehaviour<'a> {
     fn tab_title_for_pane(&mut self, pane: &Pane) -> WidgetText {
-        format!("Pane {}", pane.id).into()
+        pane.name.clone().into()
     }
 
     fn pane_ui(&mut self, ui: &mut Ui, tile_id: TileId, pane: &mut Pane) -> UiResponse {
@@ -136,4 +137,34 @@ impl<'a> egui_tiles::Behavior<Pane> for TreeBehaviour<'a> {
             ..default()
         }
     }
+}
+
+fn load_egui_tree_serialized(
+    egui_tree_serialized: Res<EguiTreeSerialized>,
+    mut egui_tree: ResMut<EguiTree>,
+) -> Result {
+    info!("Loading egui tree from {}", egui_tree_serialized.0);
+
+    *egui_tree = ron::from_str(egui_tree_serialized.0.as_str())?;
+
+    Ok(())
+}
+
+fn sync_egui_tree_serialized(
+    mut egui_tree_serialized: ResMut<EguiTreeSerialized>,
+    egui_tree: Res<EguiTree>,
+    time: Res<Time>,
+    mut throttle: Local<Option<Timer>>,
+) -> Result {
+    let throttle = throttle.get_or_insert(Timer::from_seconds(1., TimerMode::Repeating));
+
+    throttle.tick(time.delta());
+
+    if !throttle.just_finished() {
+        return Ok(());
+    }
+
+    egui_tree_serialized.0 = ron::to_string(&*egui_tree)?;
+
+    Ok(())
 }

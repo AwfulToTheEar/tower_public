@@ -1,12 +1,12 @@
 ﻿mod camera_view;
-mod module_settings;
 mod file_settings;
+mod inspector;
+mod module_settings;
 mod tiles;
 mod top;
-mod inspector;
 
 use crate::cell::{Cell, Modules, Overwrite};
-use crate::general_controls::{ControlMode, SelectType};
+use crate::general_controls::{ControlMode, GeneralControls, SelectType};
 use crate::multi_select::MultiSelectType;
 use crate::preview::{Preview, SelectedBuildPreview, SelectedSelectPreview};
 use crate::select_mode::Selected;
@@ -15,6 +15,7 @@ use crate::world::{GroundPlain, MainCamera};
 use bevy::asset::AssetPath;
 use bevy::asset::uuid::Uuid;
 use bevy::camera::{RenderTarget, Viewport};
+use bevy::ecs::entity_disabling::Disabled;
 use bevy::ecs::system::{RunSystemOnce, SystemParam, SystemState};
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
@@ -41,7 +42,7 @@ pub use tiles::EguiPointer;
 pub(crate) fn plugin(app: &mut App) {
     app.add_plugins((tiles::plugin, camera_view::plugin))
         .init_resource::<EguiViewport>()
-        .add_systems(EguiPrimaryContextPass, (setup_ui, setup_tiles).chain());
+        .add_systems(EguiPrimaryContextPass, (disable_general_controls, setup_ui, setup_tiles).chain());
 }
 
 #[derive(Resource, Default)]
@@ -78,21 +79,9 @@ fn setup_tiles(world: &mut World) {
     egui::CentralPanel::default()
         .frame(egui::Frame::central_panel(child_ui.style()).inner_margin(0.))
         .show_inside(&mut child_ui, |ui| {
-            let mut input_ui = ui.new_child(UiBuilder::new());
+            let mut tree_behaviour = TreeBehaviour(world);
 
-            world
-                .run_system_once_with(
-                    |(InMut(ui), InMut(tree)): (InMut<egui::Ui>, InMut<Tree<Pane>>),
-                     world: &mut World| {
-                        let mut tree_behaviour = TreeBehaviour(world);
-
-                        tree.ui(&mut tree_behaviour, ui);
-                    },
-                    (&mut input_ui, &mut tree_inner),
-                )
-                .ok()?;
-
-            ui.advance_cursor_after_rect(input_ui.min_rect());
+            tree_inner.ui(&mut tree_behaviour, ui);
 
             let mut tree = world.get_resource_mut::<EguiTree>().unwrap();
 
@@ -110,4 +99,11 @@ fn setup_tiles(world: &mut World) {
     };
 
     viewport_ui.advance_cursor_after_rect(child_ui.min_rect());
+}
+
+fn disable_general_controls(
+    mut commands: Commands,
+    s_general_controls: Single<Entity, With<GeneralControls>>,
+) {
+    commands.entity(*s_general_controls).insert(Disabled);
 }

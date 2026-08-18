@@ -1,5 +1,7 @@
-﻿use crate::ui::{EguiViewport, FilePath};
+﻿use crate::ui::tiles::{Pane, PaneBuilder, build_pane_ui};
+use crate::ui::{EguiViewport, FilePath};
 use bevy::asset::AssetPath;
+use bevy::ecs::system::RunSystemError;
 use bevy::prelude::*;
 use bevy::settings::SaveSettingsSync;
 use bevy::window::PrimaryWindow;
@@ -10,16 +12,25 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
-use bevy::ecs::system::RunSystemError;
 use wfc::prelude::{WFCInput, WFCInputTile, WFCTileTransformAxis3D};
-use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder};
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct FileSettings;
 
 impl PaneBuilder for FileSettings {
-    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
-        build_pane_ui(setup_file_settings, world, ui, pane)?;
+    fn setup_pane(
+        &self,
+        world: &mut World,
+        ui: &mut Ui,
+        pane: &mut Pane,
+    ) -> Result<(), RunSystemError> {
+        egui::CentralPanel::default().show_inside::<std::result::Result<(), RunSystemError>>(
+            ui,
+            |ui| {
+                build_pane_ui(setup_file_settings, world, ui, pane)?;
+                Ok(())
+            },
+        );
         Ok(())
     }
 }

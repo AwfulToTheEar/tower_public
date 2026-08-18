@@ -1,7 +1,11 @@
-﻿use crate::ui::EguiPointer;
+﻿use crate::general_controls::GeneralControls;
+use crate::ui::EguiPointer;
+use crate::ui::tiles::{Pane, PaneBuilder, PaneType, build_pane_ui};
+use crate::ui::top::setup_top;
 use crate::world::MainCamera;
 use bevy::asset::uuid::Uuid;
 use bevy::camera::RenderTarget;
+use bevy::ecs::entity_disabling::Disabled;
 use bevy::ecs::system::RunSystemError;
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
@@ -9,22 +13,32 @@ use bevy::window::PrimaryWindow;
 use bevy_inspector_egui::bevy_egui::EguiContexts;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
-use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder, PaneType};
-use crate::ui::top::setup_top;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, update_pointer);
 }
 
-#[derive(Clone)]
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct CameraView {
     pub cursor_last: Option<Vec2>,
 }
 
 impl PaneBuilder for CameraView {
-    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
-        build_pane_ui(setup_top, world, ui, pane)?;
-        build_pane_ui(setup_camera_view, world, ui, pane)?;
+    fn setup_pane(
+        &self,
+        world: &mut World,
+        ui: &mut Ui,
+        pane: &mut Pane,
+    ) -> Result<(), RunSystemError> {
+        egui::CentralPanel::default().show_inside::<std::result::Result<(), RunSystemError>>(
+            ui,
+            |ui| {
+                build_pane_ui(setup_top, world, ui, pane)?;
+                build_pane_ui(setup_camera_view, world, ui, pane)?;
+
+                Ok(())
+            },
+        );
         Ok(())
     }
 }
@@ -33,15 +47,17 @@ const POINTER_ID: PointerId = PointerId::Custom(Uuid::from_u128(90870987));
 
 pub fn setup_camera_view(
     (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
+    mut commands: Commands,
     s_camera: Single<(&Camera, &RenderTarget, &MainCamera)>,
     s_primary_window: Single<Entity, With<PrimaryWindow>>,
+    s_general_controls: Single<Entity, (With<GeneralControls>, Allow<Disabled>)>,
     mut pointer_inputs: MessageWriter<PointerInput>,
     contexts: EguiContexts,
 ) {
     let PaneType::CameraView(camera_view) = &mut pane.pane_type else {
         panic!("Pane type is not CameraView");
     };
-    
+
     let (camera, target, main_camera) = s_camera.into_inner();
 
     let texture_id = contexts.image_id(main_camera.0.id()).unwrap();
@@ -62,6 +78,8 @@ pub fn setup_camera_view(
         );
 
         if res.hovered() || res.dragged() {
+            commands.entity(*s_general_controls).remove::<Disabled>();
+
             let target_normalized = target.normalize(Some(*s_primary_window)).unwrap();
 
             let size = camera.logical_target_size().unwrap();
