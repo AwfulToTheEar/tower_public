@@ -1,0 +1,7 @@
+﻿[submodule "wfc"]
+	path = crates/wfc
+	url = https://github.com/AwfulToTheEar/bevy_wfc.git
+
+[submodule "better_polymorphic_enum"]
+	path = crates/polymorphic_enum
+	url = https://github.com/AwfulToTheEar/better_polymorphic_enum.git
