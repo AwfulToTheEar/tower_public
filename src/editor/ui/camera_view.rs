@@ -2,27 +2,46 @@
 use crate::world::MainCamera;
 use bevy::asset::uuid::Uuid;
 use bevy::camera::RenderTarget;
+use bevy::ecs::system::RunSystemError;
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_inspector_egui::bevy_egui::EguiContexts;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
+use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder, PaneType};
+use crate::ui::top::setup_top;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, update_pointer);
 }
 
+#[derive(Clone)]
+pub struct CameraView {
+    pub cursor_last: Option<Vec2>,
+}
+
+impl PaneBuilder for CameraView {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
+        build_pane_ui(setup_top, world, ui, pane)?;
+        build_pane_ui(setup_camera_view, world, ui, pane)?;
+        Ok(())
+    }
+}
+
 const POINTER_ID: PointerId = PointerId::Custom(Uuid::from_u128(90870987));
 
 pub fn setup_camera_view(
-    In(mut ui): In<Ui>,
+    (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
     s_camera: Single<(&Camera, &RenderTarget, &MainCamera)>,
     s_primary_window: Single<Entity, With<PrimaryWindow>>,
     mut pointer_inputs: MessageWriter<PointerInput>,
     contexts: EguiContexts,
-    mut cursor_last: Local<Option<Vec2>>,
-) -> Ui {
+) {
+    let PaneType::CameraView(camera_view) = &mut pane.pane_type else {
+        panic!("Pane type is not CameraView");
+    };
+    
     let (camera, target, main_camera) = s_camera.into_inner();
 
     let texture_id = contexts.image_id(main_camera.0.id()).unwrap();
@@ -60,17 +79,15 @@ pub fn setup_camera_view(
                     position,
                 },
                 PointerAction::Move {
-                    delta: position - *cursor_last.get_or_insert(position),
+                    delta: position - *camera_view.cursor_last.get_or_insert(position),
                 },
             ));
 
-            *cursor_last = Some(position);
+            camera_view.cursor_last = Some(position);
         }
 
         Some(())
     });
-
-    ui
 }
 
 fn update_pointer(mut egui_pointer: ResMut<EguiPointer>, mut inputs: MessageReader<PointerInput>) {
@@ -95,6 +112,4 @@ fn update_pointer(mut egui_pointer: ResMut<EguiPointer>, mut inputs: MessageRead
     };
 
     *egui_pointer = EguiPointer { delta, position };
-
-    info!("Pointer moved {:?}", egui_pointer);
 }

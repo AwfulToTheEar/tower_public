@@ -7,9 +7,10 @@ use bevy::window::PrimaryWindow;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
 use enum_iterator::all;
+use crate::ui::tiles::Pane;
 
 pub fn setup_top(
-    In(mut ui): In<Ui>,
+    (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
     current_control_mode: Res<State<ControlMode>>,
     mut next_control_mode: ResMut<NextState<ControlMode>>,
     current_select_type: Res<State<SelectType>>,
@@ -18,7 +19,7 @@ pub fn setup_top(
     mut next_multi_select_type: Option<ResMut<NextState<MultiSelectType>>>,
     current_ground_plain: Res<State<GroundPlain>>,
     mut next_ground_plain: ResMut<NextState<GroundPlain>>,
-) -> Ui {
+) {
     ui.horizontal(|ui| {
         for control_mode in all::<ControlMode>() {
             let res = ui.selectable_label(
@@ -65,6 +66,4 @@ pub fn setup_top(
         }
     });
     //ui.allocate_rect(ui.available_rect_before_wrap(), egui::Sense::hover());
-
-    ui
 }

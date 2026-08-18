@@ -1,12 +1,23 @@
-﻿use bevy::prelude::*;
+﻿use bevy::ecs::system::RunSystemError;
+use bevy::prelude::*;
 use bevy_inspector_egui::bevy_inspector::ui_for_world;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
+use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder};
 
-pub fn setup_inspector(In(mut ui): In<Ui>, world: &mut World) -> Ui {
-    egui::ScrollArea::vertical().show(&mut ui, |ui| {
+#[derive(Clone)]
+pub struct Inspector;
+
+impl PaneBuilder for Inspector {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
+        build_pane_ui(setup_inspector, world, ui, pane)?;
+        Ok(())
+    }
+}
+
+pub fn setup_inspector((InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
+                        world: &mut World) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
         ui_for_world(world, ui);
     });
-
-    ui
 }

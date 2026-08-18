@@ -10,14 +10,26 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::path::Path;
+use bevy::ecs::system::RunSystemError;
 use wfc::prelude::{WFCInput, WFCInputTile, WFCTileTransformAxis3D};
+use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder};
+
+#[derive(Clone)]
+pub struct FileSettings;
+
+impl PaneBuilder for FileSettings {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> Result<(), RunSystemError> {
+        build_pane_ui(setup_file_settings, world, ui, pane)?;
+        Ok(())
+    }
+}
 
 pub fn setup_file_settings(
-    In(mut ui): In<Ui>,
+    (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
     mut commands: Commands,
     q_inputs: Query<(&Transform, &WFCInputTile<WFCTileTransformAxis3D>)>,
     mut file_path: ResMut<FilePath>,
-) -> Ui {
+) {
     ui.push_id::<Result>("right_panel", |ui| {
         ui.label("File");
         ui.separator();
@@ -44,6 +56,4 @@ pub fn setup_file_settings(
 
         Ok(())
     });
-
-    ui
 }

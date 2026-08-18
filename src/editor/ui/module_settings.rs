@@ -4,17 +4,29 @@ use crate::preview::{Preview, SelectedBuildPreview, SelectedSelectPreview};
 use crate::select_mode::Selected;
 use crate::ui::EguiViewport;
 use bevy::prelude;
-use bevy::prelude::{Commands, Entity, Has, In, Local, Query, Res, ResMut, Single, State, Window, With, World};
+use bevy::prelude::{Commands, Entity, Has, In, InMut, Local, Query, Res, ResMut, Single, State, Window, With, World};
 use bevy::window::PrimaryWindow;
 use bevy_inspector_egui::bevy_egui::EguiContexts;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
 use enum_iterator::all;
 use std::collections::{HashMap, HashSet};
+use bevy::ecs::system::RunSystemError;
 use wfc::prelude::{WFCPossibleTile, WFCTile, WFCTileRotation, WFCTileTransformAxis3D};
+use crate::ui::tiles::{build_pane_ui, Pane, PaneBuilder};
+
+#[derive(Clone)]
+pub struct ModuleSettings;
+
+impl PaneBuilder for ModuleSettings {
+    fn setup_pane(&self, world: &mut World, ui: &mut Ui, pane: &mut Pane) -> bevy::prelude::Result<(), RunSystemError> {
+        build_pane_ui(setup_module_settings, world, ui, pane)?;
+        Ok(())
+    }
+}
 
 pub fn setup_module_settings(
-    In(mut ui): In<Ui>,
+    (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
     mut commands: Commands,
     control_mode: Res<State<ControlMode>>,
     q_previews: Query<(
@@ -29,7 +41,7 @@ pub fn setup_module_settings(
     contexts: EguiContexts,
     mut selected_axes: Local<HashMap<Entity, Vec<WFCTileTransformAxis3D>>>,
     mut overwrite: Local<bool>,
-) -> Ui {
+) {
     ui.push_id("left_panel", |ui| {
         if q_selected_cells.is_empty() && control_mode.get() == &ControlMode::Select {
             ui.label("Select a cell to edit");
@@ -321,5 +333,4 @@ pub fn setup_module_settings(
 
         ui.allocate_rect(ui.available_rect_before_wrap(), egui::Sense::hover());
     });
-    ui
 }
