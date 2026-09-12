@@ -1,7 +1,6 @@
 ﻿use crate::cell::{Cell, Modules, Overwrite};
-use crate::general_controls::ControlMode;
+use crate::general_controls::{ControlMode, Selected};
 use crate::preview::{Preview, SelectedBuildPreview, SelectedSelectPreview};
-use crate::select_mode::Selected;
 use crate::ui::EguiViewport;
 use crate::ui::tiles::{Pane, PaneBuilder, build_pane_ui};
 use bevy::ecs::system::RunSystemError;
@@ -16,6 +15,7 @@ use bevy_inspector_egui::egui::Ui;
 use enum_iterator::all;
 use std::collections::{HashMap, HashSet};
 use wfc::prelude::{WFCPossibleTile, WFCTile, WFCTileRotation, WFCTileTransformAxis3D};
+use crate::ui::camera_view::{CameraView, CameraViewMarker};
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct ModuleSettings;
@@ -48,7 +48,7 @@ pub fn setup_module_settings(
     )>,
     q_selected_build_previews: Query<(Entity, &Preview), With<SelectedBuildPreview>>,
     q_selected_select_previews: Query<(Entity, &Preview), With<SelectedSelectPreview>>,
-    q_selected_cells: Query<(Entity, Option<&Modules>), (With<Cell>, With<Selected>)>,
+    q_selected_cells: Query<(Entity, Option<&Modules>), (With<Cell<CameraViewMarker>>, With<Selected>)>,
     contexts: EguiContexts,
     mut selected_axes: Local<HashMap<Entity, Vec<WFCTileTransformAxis3D>>>,
     mut overwrite: Local<bool>,
@@ -192,7 +192,7 @@ pub fn setup_module_settings(
             };
 
             for (entity, Preview { module, .. }) in selected_previews {
-                ui.label(module.0.clone());
+                ui.label(format!("{:?}", module.0.clone()));
                 ui.horizontal(|ui| {
                     ui.disable();
                     ui.selectable_label(matches!(module.1, WFCTile::Concrete(_)), "Concrete");

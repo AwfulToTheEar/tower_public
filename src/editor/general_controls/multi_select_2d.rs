@@ -1,24 +1,22 @@
-﻿use crate::general_controls::ControlMode;
-use crate::cell::Cell;
-use crate::multi_select::{MultiSelectEndCell, MultiSelectStartCell, SelectArea};
-use crate::multi_select_3d::MultiSelect3D;
-use crate::select_mode::Selected;
+﻿use crate::cell::Cell;
+use crate::general_controls::{
+    ControlMode, MultiSelectEndCell, MultiSelectStartCell, SelectArea, Selected,
+};
+use crate::ui::EguiPointer;
 use crate::utils::{select_cell, select_cell_physics};
 use crate::world::{GroundPlain, MainCamera};
 use avian3d::prelude::{Collider, SpatialQuery};
-use bevy::math::bounding::Aabb3d;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
-use crate::ui::EguiPointer;
+use std::marker::PhantomData;
 
-pub fn plugin(app: &mut App) {
-    app.add_input_context::<MultiSelect2D>()
-        .add_observer(add_multi_select_2d)
-        .add_observer(remove_multi_select_2d)
-        .add_observer(start_select)
-        .add_observer(fire_select)
-        .add_observer(complete_select);
+pub fn plugin<M: Send + Sync + 'static + Clone + Default + Unpin>(app: &mut App) {
+    app.add_input_context::<MultiSelect2D<M>>()
+        .add_observer(add_multi_select_2d::<M>)
+        .add_observer(remove_multi_select_2d::<M>)
+        .add_observer(start_select::<M>)
+        .add_observer(fire_select::<M>)
+        .add_observer(complete_select::<M>);
 }
 
 #[derive(InputAction)]
@@ -26,30 +24,36 @@ pub fn plugin(app: &mut App) {
 struct Select;
 
 #[derive(Component, Default, Clone)]
-pub struct MultiSelect2D;
+pub struct MultiSelect2D<M>(PhantomData<M>);
 
-fn add_multi_select_2d(event: On<Add, MultiSelect2D>, mut commands: Commands) {
+fn add_multi_select_2d<M: Send + Sync + 'static + Unpin>(
+    event: On<Add, MultiSelect2D<M>>,
+    mut commands: Commands,
+) {
     commands.entity(event.entity).insert(actions!(
-        MultiSelect2D[
+        MultiSelect2D<M>[
             (Action::<Select>::new(), bindings!(MouseButton::Left)),
         ]
     ));
 }
 
-fn remove_multi_select_2d(event: On<Remove, MultiSelect2D>, mut commands: Commands) {
+fn remove_multi_select_2d<M: Send + Sync + 'static>(
+    event: On<Remove, MultiSelect2D<M>>,
+    mut commands: Commands,
+) {
     commands
         .entity(event.entity)
-        .despawn_related::<Actions<MultiSelect2D>>();
+        .despawn_related::<Actions<MultiSelect2D<M>>>();
 }
 
-fn start_select(
+fn start_select<M: Send + Sync + 'static + Clone + Default + Unpin>(
     _: On<Start<Select>>,
     mut commands: Commands,
     spatial_query: SpatialQuery,
-    egui_pointer: Res<EguiPointer>,
+    egui_pointer: Res<EguiPointer<M>>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
@@ -72,19 +76,19 @@ fn start_select(
         Transform {
             translation: {cell},
         }
-        MultiSelectStartCell
+        MultiSelectStartCell<M>
     });
 }
 
-fn fire_select(
+fn fire_select<M: Send + Sync + 'static + Clone + Default + Unpin>(
     _: On<Fire<Select>>,
     mut commands: Commands,
-    egui_pointer: Res<EguiPointer>,
+    egui_pointer: Res<EguiPointer<M>>,
     ground_plain: Res<State<GroundPlain>>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
-    s_start: Single<&Transform, With<MultiSelectStartCell>>,
-    s_end: Option<Single<Entity, With<MultiSelectEndCell>>>,
-    q_selected_cells: Query<Entity, (With<Cell>, With<Selected>)>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
+    s_start: Single<&Transform, With<MultiSelectStartCell<M>>>,
+    s_end: Option<Single<Entity, With<MultiSelectEndCell<M>>>>,
+    q_selected_cells: Query<Entity, (With<Cell<M>>, With<Selected>)>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
 
@@ -116,15 +120,15 @@ fn fire_select(
         Transform {
             translation: {cell},
         }
-        MultiSelectEndCell
+        MultiSelectEndCell<M>
     });
 }
 
-fn complete_select(
+fn complete_select<M: Send + Sync + 'static>(
     _: On<Complete<Select>>,
     mut commands: Commands,
-    s_start: Single<(Entity, &Transform), With<MultiSelectStartCell>>,
-    s_end: Single<(Entity, &Transform), With<MultiSelectEndCell>>,
+    s_start: Single<(Entity, &Transform), With<MultiSelectStartCell<M>>>,
+    s_end: Single<(Entity, &Transform), With<MultiSelectEndCell<M>>>,
 ) {
     let start = s_start.1.translation.as_ivec3();
     let end = s_end.1.translation.as_ivec3();

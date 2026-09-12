@@ -1,10 +1,11 @@
 ﻿use crate::general_controls::GeneralControls;
 use crate::ui::EguiPointer;
-use crate::ui::tiles::{Pane, PaneBuilder, PaneType, build_pane_ui};
+use crate::ui::tiles::{Pane, PaneBuilder, PaneType, build_pane_ui, WithPointerId, update_pointer, PaneTypeTrait};
 use crate::ui::top::setup_top;
-use crate::world::MainCamera;
+use crate::world::{MainCamera, WithRenderLayer};
 use bevy::asset::uuid::Uuid;
 use bevy::camera::RenderTarget;
+use bevy::camera::visibility::{Layer};
 use bevy::ecs::entity_disabling::Disabled;
 use bevy::ecs::system::RunSystemError;
 use bevy::picking::pointer::{Location, PointerAction, PointerId, PointerInput};
@@ -13,14 +14,32 @@ use bevy::window::PrimaryWindow;
 use bevy_inspector_egui::bevy_egui::EguiContexts;
 use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
+use polymorphic_enum::PolymorphicEnumVariant;
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, update_pointer);
+    app
+        .init_resource::<EguiPointer<CameraViewMarker>>()
+        .add_systems(Update, update_pointer::<CameraViewMarker>);
 }
 
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub trait WithCursorLast {
+    fn cursor_last(&self) -> &Option<Vec2>;
+    fn cursor_last_mut(&mut self) -> &mut Option<Vec2>;
+}
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct CameraView {
     pub cursor_last: Option<Vec2>,
+}
+
+impl WithCursorLast for CameraView {
+    fn cursor_last(&self) -> &Option<Vec2> {
+        &self.cursor_last
+    }
+
+    fn cursor_last_mut(&mut self) -> &mut Option<Vec2> {
+        &mut self.cursor_last
+    }
 }
 
 impl PaneBuilder for CameraView {
@@ -34,7 +53,7 @@ impl PaneBuilder for CameraView {
             ui,
             |ui| {
                 build_pane_ui(setup_top, world, ui, pane)?;
-                build_pane_ui(setup_camera_view, world, ui, pane)?;
+                build_pane_ui(setup_camera_view::<CameraViewMarker, CameraView>, world, ui, pane)?;
 
                 Ok(())
             },
@@ -43,24 +62,31 @@ impl PaneBuilder for CameraView {
     }
 }
 
-const POINTER_ID: PointerId = PointerId::Custom(Uuid::from_u128(90870987));
+#[derive(Eq, PartialEq, Clone, Copy, Hash, Debug, Default)]
+pub struct CameraViewMarker;
 
-pub fn setup_camera_view(
+impl WithPointerId for CameraViewMarker {
+    const POINTER_ID: PointerId = PointerId::Custom(Uuid::from_u128(111111111));
+}
+
+impl WithRenderLayer for CameraViewMarker {
+    const RENDER_LAYER: Layer = 1;
+}
+
+pub fn setup_camera_view<M: WithPointerId + Send + Sync + 'static + Unpin + Default + Clone, T: WithCursorLast>(
     (InMut(ui), InMut(pane)): (InMut<Ui>, InMut<Pane>),
     mut commands: Commands,
-    s_camera: Single<(&Camera, &RenderTarget, &MainCamera)>,
+    s_camera: Single<(&Camera, &RenderTarget, &MainCamera<M>)>,
     s_primary_window: Single<Entity, With<PrimaryWindow>>,
-    s_general_controls: Single<Entity, (With<GeneralControls>, Allow<Disabled>)>,
+    s_general_controls: Single<Entity, (With<GeneralControls<M>>, Allow<Disabled>)>,
     mut pointer_inputs: MessageWriter<PointerInput>,
     contexts: EguiContexts,
-) {
-    let PaneType::CameraView(camera_view) = &mut pane.pane_type else {
-        panic!("Pane type is not CameraView");
-    };
+) where PaneType: PolymorphicEnumVariant<T> {
+    let camera_view: &mut T = &mut pane.pane_type.get_mut();
 
     let (camera, target, main_camera) = s_camera.into_inner();
 
-    let texture_id = contexts.image_id(main_camera.0.id()).unwrap();
+    let texture_id = contexts.image_id(main_camera.target.id()).unwrap();
 
     let target_size = camera.physical_target_size().unwrap();
 
@@ -91,43 +117,19 @@ pub fn setup_camera_view(
             })?;
 
             pointer_inputs.write(PointerInput::new(
-                POINTER_ID,
+                M::POINTER_ID,
                 Location {
                     target: target_normalized,
                     position,
                 },
                 PointerAction::Move {
-                    delta: position - *camera_view.cursor_last.get_or_insert(position),
+                    delta: position - *camera_view.cursor_last_mut().get_or_insert(position),
                 },
             ));
 
-            camera_view.cursor_last = Some(position);
+            *camera_view.cursor_last_mut() = Some(position);
         }
 
         Some(())
     });
-}
-
-fn update_pointer(mut egui_pointer: ResMut<EguiPointer>, mut inputs: MessageReader<PointerInput>) {
-    egui_pointer.delta = Vec2::ZERO;
-
-    let Some((delta, position)) = inputs
-        .read()
-        .flat_map(|movement| {
-            if movement.pointer_id != POINTER_ID {
-                return None;
-            }
-
-            let PointerAction::Move { delta } = movement.action else {
-                return None;
-            };
-
-            Some((delta, movement.location.position))
-        })
-        .reduce(|acc, (delta, position)| (acc.0 + delta, position))
-    else {
-        return;
-    };
-
-    *egui_pointer = EguiPointer { delta, position };
 }

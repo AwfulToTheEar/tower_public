@@ -1,6 +1,8 @@
-﻿use crate::general_controls::{ControlMode, GeneralControls, SelectCell};
-use crate::cell::Cell;
-use crate::select_mode::{MoveIndicatorAxis, Selected};
+﻿use crate::cell::Cell;
+use crate::general_controls::{
+    ControlMode, GeneralControls, MoveIndicatorAxis, SelectCell, Selected,
+};
+use crate::ui::EguiPointer;
 use crate::utils::{select_cell_locked, select_cell_physics, select_entity, select_point};
 use crate::world::{GroundPlain, MainCamera};
 use avian3d::prelude::{Collider, SpatialQuery};
@@ -8,21 +10,21 @@ use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::*;
+use std::marker::PhantomData;
 use std::time::Duration;
-use crate::ui::EguiPointer;
 
-pub fn plugin(app: &mut App) {
-    app.add_input_context::<SingleSelect>()
-        .add_observer(add_single_select)
-        .add_observer(remove_single_select)
-        .add_observer(start_toggle_move_or_select)
-        .add_observer(complete_toggle_move_or_select)
-        .add_observer(apply_move_self)
-        .add_observer(apply_move_selection)
-        .add_observer(apply_select)
-        .add_observer(trigger_move_self)
-        .add_observer(trigger_move_selection)
-        .add_systems(Update, trigger_move_self_or_selection);
+pub fn plugin<M: Send + Sync + 'static + Unpin + Default + Clone>(app: &mut App) {
+    app.add_input_context::<SingleSelect<M>>()
+        .add_observer(add_single_select::<M>)
+        .add_observer(remove_single_select::<M>)
+        /*.add_observer(start_toggle_move_or_select::<M>)
+        .add_observer(complete_toggle_move_or_select::<M>)
+        .add_observer(apply_move_self::<M>)
+        .add_observer(apply_move_selection::<M>)
+        .add_observer(apply_select::<M>)
+        .add_observer(trigger_move_self::<M>)
+        .add_observer(trigger_move_selection::<M>)*/
+        .add_systems(Update, trigger_move_self_or_selection::<M>);
 }
 
 #[derive(InputAction)]
@@ -41,42 +43,75 @@ struct MoveSelf;
 #[action_output(Vec3)]
 struct MoveSelection;
 
-#[derive(Event)]
-struct TriggerMoveSelf(Vec2);
+#[derive(EntityEvent)]
+struct TriggerMoveSelf {
+    entity: Entity,
+    delta: Vec2,
+}
 
-#[derive(Event)]
-struct TriggerMoveSelection(Vec2);
+impl TriggerMoveSelf {
+    pub fn new(entity: Entity, delta: Vec2) -> Self {
+        Self { entity, delta }
+    }
+}
+
+#[derive(EntityEvent)]
+struct TriggerMoveSelection {
+    entity: Entity,
+    delta: Vec2,
+}
+
+impl TriggerMoveSelection {
+    pub fn new(entity: Entity, delta: Vec2) -> Self {
+        Self { entity, delta }
+    }
+}
 
 #[derive(Component, Default, Clone)]
-pub struct SingleSelect;
+pub struct SingleSelect<M>(PhantomData<M>);
 
 #[derive(Component)]
 pub struct TimeOnToggleMoveOrSelect(Duration);
 
-fn add_single_select(event: On<Add, SingleSelect>, mut commands: Commands) {
-    commands.entity(event.entity).insert(actions!(
-        SingleSelect[
-            (Action::<ToggleMoveOrSelect>::new(), bindings!(MouseButton::Left)),
-            Action::<MoveSelf>::new(),
-            Action::<MoveSelection>::new(),
-            Action::<Select>::new(),
-        ]
-    ));
-}
-
-fn remove_single_select(event: On<Remove, SingleSelect>, mut commands: Commands) {
+fn add_single_select<M: Send + Sync + 'static + Unpin + Default + Clone>(
+    event: On<Add, SingleSelect<M>>,
+    mut commands: Commands,
+) {
     commands
         .entity(event.entity)
-        .despawn_related::<Actions<SingleSelect>>();
+        .insert(actions!(
+            SingleSelect<M>[
+                (Action::<ToggleMoveOrSelect>::new(), bindings!(MouseButton::Left)),
+                Action::<MoveSelf>::new(),
+                Action::<MoveSelection>::new(),
+                Action::<Select>::new(),
+            ]
+        ))
+        .observe(start_toggle_move_or_select::<M>)
+        .observe(complete_toggle_move_or_select::<M>)
+        .observe(apply_move_self::<M>)
+        .observe(apply_move_selection::<M>)
+        .observe(apply_select::<M>)
+        .observe(trigger_move_self::<M>)
+        .observe(trigger_move_selection::<M>);
 }
 
-fn start_toggle_move_or_select(
+fn remove_single_select<M: Send + Sync + 'static>(
+    event: On<Remove, SingleSelect<M>>,
+    mut commands: Commands,
+) {
+    commands
+        .entity(event.entity)
+        .despawn_related::<Actions<SingleSelect<M>>>();
+}
+
+fn start_toggle_move_or_select<M: Send + Sync + 'static + Unpin>(
     event: On<Start<ToggleMoveOrSelect>>,
     mut commands: Commands,
     spatial_query: SpatialQuery,
     time: Res<Time>,
-    egui_pointer: Res<EguiPointer>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
+    egui_pointer: Res<EguiPointer<M>>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
     s_selected_move_indicator_axis: Option<
         Single<Entity, (With<MoveIndicatorAxis>, With<Selected>)>,
     >,
@@ -90,8 +125,12 @@ fn start_toggle_move_or_select(
 
     let (global_transform, camera) = s_main_camera.into_inner();
 
-    if let Some(entity) = select_entity(spatial_query, camera, global_transform, egui_pointer.position)
-        && q_move_indicator_axis.contains(entity)
+    if let Some(entity) = select_entity(
+        spatial_query,
+        camera,
+        global_transform,
+        egui_pointer.position,
+    ) && q_move_indicator_axis.contains(entity)
     {
         commands.entity(entity).insert(Selected);
     }
@@ -101,12 +140,12 @@ fn start_toggle_move_or_select(
         .insert(TimeOnToggleMoveOrSelect(time.elapsed()));
 }
 
-fn complete_toggle_move_or_select(
+fn complete_toggle_move_or_select<M: Send + Sync + 'static + Unpin>(
     event: On<Complete<ToggleMoveOrSelect>>,
     mut commands: Commands,
     time: Res<Time>,
     q_time_on_toggle_move_or_selects: Query<&TimeOnToggleMoveOrSelect>,
-    s_select: Single<Entity, With<Action<Select>>>,
+    s_select: Single<Entity, (With<Action<Select>>, With<ActionOf<SingleSelect<M>>>)>,
     s_selected_move_indicator_axis: Option<
         Single<Entity, (With<MoveIndicatorAxis>, With<Selected>)>,
     >,
@@ -135,10 +174,11 @@ fn complete_toggle_move_or_select(
         .insert(ActionMock::once(TriggerState::Fired, true));
 }
 
-fn trigger_move_self_or_selection(
+fn trigger_move_self_or_selection<M: Send + Sync + 'static + Unpin + Default + Clone>(
     mut commands: Commands,
-    egui_pointer: Res<EguiPointer>,
-    s_toggle_move: Single<&Action<ToggleMoveOrSelect>>,
+    egui_pointer: Res<EguiPointer<M>>,
+    s_single_select: Single<Entity, With<SingleSelect<M>>>,
+    s_toggle_move: Single<&Action<ToggleMoveOrSelect>, With<ActionOf<SingleSelect<M>>>>,
     s_selected_move_indicator_axis: Option<Single<(), (With<MoveIndicatorAxis>, With<Selected>)>>,
 ) {
     if !***s_toggle_move {
@@ -148,17 +188,17 @@ fn trigger_move_self_or_selection(
     let accumulated_mouse_movement = egui_pointer.delta;
 
     match s_selected_move_indicator_axis {
-        None => commands.trigger(TriggerMoveSelf(accumulated_mouse_movement)),
-        Some(_) => commands.trigger(TriggerMoveSelection(accumulated_mouse_movement)),
+        None => commands.trigger(TriggerMoveSelf::new(*s_single_select, accumulated_mouse_movement)),
+        Some(_) => commands.trigger(TriggerMoveSelection::new(*s_single_select, accumulated_mouse_movement)),
     }
 }
 
-fn trigger_move_self(
+fn trigger_move_self<M: Send + Sync + 'static + Unpin>(
     event: On<TriggerMoveSelf>,
     mut commands: Commands,
-    egui_pointer: Res<EguiPointer>,
+    egui_pointer: Res<EguiPointer<M>>,
     ground_plain: Res<State<GroundPlain>>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
     s_move: Single<Entity, With<Action<MoveSelf>>>,
 ) {
     let (global_transform, camera) = s_main_camera.into_inner();
@@ -171,7 +211,7 @@ fn trigger_move_self(
     let previous_ground_position = select_point(
         camera,
         global_transform,
-        cursor_position - event.0,
+        cursor_position - event.delta,
         **ground_plain,
         0,
     )
@@ -185,11 +225,11 @@ fn trigger_move_self(
     ));
 }
 
-fn trigger_move_selection(
+fn trigger_move_selection<M: Send + Sync + 'static + Unpin>(
     event: On<TriggerMoveSelection>,
     mut commands: Commands,
-    egui_pointer: Res<EguiPointer>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
+    egui_pointer: Res<EguiPointer<M>>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
     s_move: Single<Entity, With<Action<MoveSelection>>>,
     s_selected_move_indicator_axis: Single<(&Transform, &MoveIndicatorAxis), With<Selected>>,
 ) {
@@ -212,7 +252,7 @@ fn trigger_move_selection(
     let previous_cell = select_cell_locked(
         camera,
         global_transform,
-        cursor_position - event.0,
+        cursor_position - event.delta,
         ground_plain,
         transform.translation,
     )
@@ -225,30 +265,30 @@ fn trigger_move_selection(
         .insert(ActionMock::once(TriggerState::Fired, change));
 }
 
-fn apply_move_self(
+fn apply_move_self<M: Send + Sync + 'static + Unpin + Default + Clone>(
     event: On<Fire<MoveSelf>>,
-    mut s_transform: Single<&mut Transform, (With<GeneralControls>, Without<MainCamera>)>,
+    mut s_transform: Single<&mut Transform, (With<GeneralControls<M>>, Without<MainCamera<M>>)>,
 ) {
     s_transform.translation += event.value
 }
 
-fn apply_move_selection(
+fn apply_move_selection<M: Send + Sync + 'static>(
     event: On<Fire<MoveSelection>>,
-    mut q_selected_cells: Query<&mut Transform, (With<Cell>, With<Selected>)>,
+    mut q_selected_cells: Query<&mut Transform, (With<Cell<M>>, With<Selected>)>,
 ) {
     for mut transform in q_selected_cells.iter_mut() {
         transform.translation += event.value;
     }
 }
 
-fn apply_select(
+fn apply_select<M: Send + Sync + 'static + Unpin>(
     _: On<Fire<Select>>,
     mut commands: Commands,
     spatial_query: SpatialQuery,
-    egui_pointer: Res<EguiPointer>,
+    egui_pointer: Res<EguiPointer<M>>,
     ground_plain: Res<State<GroundPlain>>,
     mode: Res<State<ControlMode>>,
-    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera>>,
+    s_main_camera: Single<(&GlobalTransform, &Camera), With<MainCamera<M>>>,
     q_selected_cells: Query<Entity, With<Selected>>,
     q_targets: Query<&GlobalTransform, With<Collider>>,
 ) {
@@ -271,5 +311,5 @@ fn apply_select(
         commands.entity(selected_cell).remove::<Selected>();
     }
 
-    commands.trigger(SelectCell(cell.as_ivec3()))
+    commands.trigger(SelectCell::<M>::from(cell.as_ivec3()))
 }

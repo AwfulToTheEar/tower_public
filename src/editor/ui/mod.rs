@@ -1,15 +1,15 @@
-﻿mod camera_view;
+﻿pub mod camera_view;
 mod file_settings;
 mod inspector;
 mod module_settings;
 mod tiles;
 mod top;
+mod input_selection;
+pub mod wfc_output_view;
 
 use crate::cell::{Cell, Modules, Overwrite};
 use crate::general_controls::{ControlMode, GeneralControls, SelectType};
-use crate::multi_select::MultiSelectType;
 use crate::preview::{Preview, SelectedBuildPreview, SelectedSelectPreview};
-use crate::select_mode::Selected;
 use crate::ui::tiles::{EguiTree, Pane, TreeBehaviour};
 use crate::world::{GroundPlain, MainCamera};
 use bevy::asset::AssetPath;
@@ -38,19 +38,22 @@ use wfc::prelude::{
 };
 
 pub use tiles::EguiPointer;
+use crate::assets::InputPath;
+use crate::ui::camera_view::{CameraView, CameraViewMarker};
+use crate::ui::wfc_output_view::WFCOutputViewMarker;
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_plugins((tiles::plugin, camera_view::plugin))
+    app.add_plugins((tiles::plugin, camera_view::plugin, wfc_output_view::plugin))
         .init_resource::<EguiViewport>()
-        .add_systems(EguiPrimaryContextPass, (disable_general_controls, setup_ui, setup_tiles).chain());
+        .add_systems(EguiPrimaryContextPass, (disable_general_controls::<CameraViewMarker>, disable_general_controls::<WFCOutputViewMarker>, setup_ui, setup_tiles).chain());
 }
 
 #[derive(Resource, Default)]
 struct EguiViewport(Option<Ui>);
 
-#[derive(Resource, SettingsGroup, Reflect, Default)]
+#[derive(Resource, SettingsGroup, Reflect, Default, Deref, DerefMut)]
 #[reflect(Resource, SettingsGroup, Default)]
-pub struct FilePath(pub String);
+pub struct InputFilePath(InputPath);
 
 fn setup_ui(mut contexts: EguiContexts, mut egui_viewport: ResMut<EguiViewport>) -> Result {
     let ctx = contexts.ctx_mut()?;
@@ -101,9 +104,9 @@ fn setup_tiles(world: &mut World) {
     viewport_ui.advance_cursor_after_rect(child_ui.min_rect());
 }
 
-fn disable_general_controls(
+fn disable_general_controls<M: Send + Sync + 'static + Default + Unpin + Clone>(
     mut commands: Commands,
-    s_general_controls: Single<Entity, With<GeneralControls>>,
+    s_general_controls: Single<Entity, With<GeneralControls<M>>>,
 ) {
     commands.entity(*s_general_controls).insert(Disabled);
 }

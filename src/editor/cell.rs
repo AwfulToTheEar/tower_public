@@ -1,24 +1,61 @@
-﻿use crate::general_controls::{SpawnAnythingCell, SpawnModulesCell};
+﻿use crate::assets::ModuleSceneHandles;
+use crate::general_controls::{Selected, SpawnAnythingCell, SpawnModulesCell};
 use crate::preview::{Preview, SelectedSelectPreview};
-use crate::select_mode::Selected;
+use crate::ui::wfc_output_view::WFCOutputViewMarker;
+use crate::world::WithRenderLayer;
+use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use std::collections::HashMap;
 use std::default::Default;
-use wfc::prelude::{WFCInputTile, WFCTile, WFCTileTransformAxis3D, WithWFCType};
+use std::marker::PhantomData;
+use wfc::prelude::{
+    WFCInputTile, WFCTile, WFCTileState, WFCTileTransformAxis3D, WithWFCType,
+};
+use crate::EditorTileType;
 
-pub fn plugin(app: &mut App) {
-    app.init_resource::<ModuleCycleInterval>().add_systems(
+pub fn plugin_general(app: &mut App) {
+    app.configure_sets(
         Update,
         (
-            update_modules_on_preview_selection,
-            update_previews_on_module_selection,
-            tick_module_cycle,
-            cycle_modules,
-            set_wfc_input_tile,
-            set_module_scene,
+            CellSystems::UpdateModulesAndPreviews,
+            (CellSystems::CycleModules, CellSystems::SetWFCInputTile),
         )
             .chain(),
+    )
+    .add_systems(
+        Update,
+        (
+            add_module_on_collapsed_wfc_tile_state,
+            tick_module_cycle,
+            cycle_modules,
+        )
+            .chain()
+            .in_set(CellSystems::CycleModules),
     );
+}
+pub fn plugin<M: WithRenderLayer + Send + Sync + 'static>(app: &mut App) {
+    app.init_resource::<ModuleCycleInterval>()
+        .add_observer(set_cell_render_layer::<M>)
+        .add_systems(
+            Update,
+            (
+                (
+                    update_modules_on_preview_selection::<M>,
+                    update_previews_on_module_selection::<M>,
+                )
+                    .in_set(CellSystems::UpdateModulesAndPreviews),
+                set_module_scene::<M>.after(CellSystems::CycleModules),
+                set_wfc_input_tile::<M>.in_set(CellSystems::SetWFCInputTile),
+            )
+                .chain(),
+        );
+}
+
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum CellSystems {
+    UpdateModulesAndPreviews,
+    CycleModules,
+    SetWFCInputTile,
 }
 
 #[derive(Resource)]
@@ -31,13 +68,13 @@ impl Default for ModuleCycleInterval {
 }
 
 #[derive(Component, Clone, Default)]
-pub struct Cell;
+pub struct Cell<M>(PhantomData<M>);
 
 #[derive(Component, Clone, Default)]
 pub struct Overwrite;
 
-#[derive(Component, Eq, PartialEq, Debug, Clone)]
-pub struct Modules(pub HashMap<String, Module>);
+#[derive(Component, Eq, PartialEq, Debug, Clone, Deref, DerefMut)]
+pub struct Modules(pub HashMap<EditorTileType, Module>);
 
 #[derive(Component, Default, Clone)]
 pub struct ModuleIndex(pub usize);
@@ -90,8 +127,8 @@ fn cycle_modules(
     }
 }
 
-fn set_wfc_input_tile(
-    q_cells: Query<(Entity, &Modules), (With<Cell>, Changed<Modules>)>,
+fn set_wfc_input_tile<M: Send + Sync + 'static>(
+    q_cells: Query<(Entity, &Modules), (With<Cell<M>>, Changed<Modules>)>,
     mut commands: Commands,
 ) {
     for (entity, modules) in q_cells.iter() {
@@ -106,11 +143,11 @@ fn set_wfc_input_tile(
     }
 }
 
-fn set_module_scene(
+fn set_module_scene<M: Send + Sync + 'static>(
     mut commands: Commands,
     q_cells: Query<
         (&ModuleIndex, &Modules, &Children),
-        (With<Cell>, Or<(Changed<ModuleIndex>, Changed<Modules>)>),
+        (With<Cell<M>>, Or<(Changed<ModuleIndex>, Changed<Modules>)>),
     >,
     q_module_scenes: Query<Entity, With<ModuleScene>>,
 ) {
@@ -135,21 +172,19 @@ fn set_module_scene(
     }
 }
 
-fn update_modules_on_preview_selection(
+fn update_modules_on_preview_selection<M: Send + Sync + 'static>(
     mut commands: Commands,
     removed: RemovedComponents<SelectedSelectPreview>,
     changed: Query<(), (With<Preview>, Changed<SelectedSelectPreview>)>,
     q_selected_previews: Query<&Preview, With<SelectedSelectPreview>>,
     mut q_selected_cells: Query<
         (Entity, Option<&mut Modules>, Has<Overwrite>, &Transform),
-        (With<Cell>, With<Selected>),
+        (With<Cell<M>>, With<Selected>),
     >,
 ) {
     if removed.is_empty() && changed.is_empty() {
         return;
     }
-
-    info!("selected previews changed");
 
     let Some((_, first_modules, _, _)) = q_selected_cells.iter().next() else {
         return;
@@ -163,34 +198,31 @@ fn update_modules_on_preview_selection(
     }
 
     for (entity, mut modules, overwrite, transform) in q_selected_cells.iter_mut() {
-        info!(
-            "selected previews empty: {}",
-            q_selected_previews.is_empty()
-        );
-
         if q_selected_previews.is_empty() {
             commands.entity(entity).despawn();
-            commands.trigger(SpawnAnythingCell {
-                cell: transform.translation.as_ivec3(),
-                selected: true,
-            });
+            commands.trigger(SpawnAnythingCell::<M>::new(
+                transform.translation.as_ivec3(),
+                true,
+            ));
 
             continue;
         }
 
-        let new_modules = Modules(q_selected_previews
-            .iter()
-            .cloned()
-            .map(|Preview { module, scene, .. }| (module.0, Module::new(scene, module.1)))
-            .collect());
+        let new_modules = Modules(
+            q_selected_previews
+                .iter()
+                .cloned()
+                .map(|Preview { module, scene, .. }| (module.0, Module::new(scene, module.1)))
+                .collect(),
+        );
 
         let Some(modules) = modules.as_mut() else {
             commands.entity(entity).despawn();
-            commands.trigger(SpawnModulesCell {
-                cell: transform.translation.as_ivec3(),
-                selected: true,
-                modules: new_modules,
-            });
+            commands.trigger(SpawnModulesCell::<M>::new(
+                new_modules,
+                transform.translation.as_ivec3(),
+                true,
+            ));
             continue;
         };
 
@@ -202,9 +234,9 @@ fn update_modules_on_preview_selection(
     }
 }
 
-fn update_previews_on_module_selection(
+fn update_previews_on_module_selection<M: Send + Sync + 'static>(
     mut commands: Commands,
-    q_selected_cells: Query<Option<&Modules>, (With<Cell>, Changed<Selected>)>,
+    q_selected_cells: Query<Option<&Modules>, (With<Cell<M>>, Changed<Selected>)>,
     q_previews: Query<(Entity, &Preview, Has<SelectedSelectPreview>)>,
 ) {
     let Some(first_modules) = q_selected_cells.iter().next() else {
@@ -219,10 +251,12 @@ fn update_previews_on_module_selection(
     }
 
     for (entity, preview, is_selected) in q_previews.iter() {
-        let should_be_selected = first_modules.is_some() &&
-            first_modules.unwrap().0
-            .iter()
-            .any(|(_, module)| module.scene == preview.scene);
+        let should_be_selected = first_modules.is_some()
+            && first_modules
+                .unwrap()
+                .0
+                .iter()
+                .any(|(_, module)| module.scene == preview.scene);
 
         if is_selected == should_be_selected {
             continue;
@@ -235,4 +269,55 @@ fn update_previews_on_module_selection(
 
         commands.entity(entity).remove::<SelectedSelectPreview>();
     }
+}
+
+fn add_module_on_collapsed_wfc_tile_state(
+    mut commands: Commands,
+    q_previews: Query<&Preview>,
+    q_tile_states: Query<
+        (&Transform, &WFCTileState<WFCTileTransformAxis3D, EditorTileType>),
+        (
+            With<Cell<WFCOutputViewMarker>>,
+            Changed<WFCTileState<WFCTileTransformAxis3D, EditorTileType>>,
+        ),
+    >,
+) {
+    for (transform, tile_state) in q_tile_states.iter() {
+        match tile_state {
+            WFCTileState::<WFCTileTransformAxis3D, EditorTileType>::Collapsed(tile) if tile.is_some() => {
+                let WithWFCType(type_id, tile) = tile.as_ref().unwrap();
+
+                let Some(preview) = q_previews
+                    .iter()
+                    .find(|preview| &preview.module.0 == type_id)
+                else {
+                    continue;
+                };
+
+                let modules = Modules(HashMap::from([(
+                    type_id.clone(),
+                    Module {
+                        scene: preview.scene.clone(),
+                        tile: WFCTile::Concrete(tile.clone()),
+                    },
+                )]));
+
+                commands.trigger(SpawnModulesCell::<WFCOutputViewMarker>::new(
+                    modules,
+                    transform.translation.as_ivec3(),
+                    true,
+                ));
+            }
+            _ => (),
+        }
+    }
+}
+
+fn set_cell_render_layer<M: WithRenderLayer + Send + Sync + 'static>(
+    event: On<Add, Cell<M>>,
+    mut commands: Commands,
+) {
+    commands
+        .entity(event.entity)
+        .insert(RenderLayers::layer(M::RENDER_LAYER));
 }

@@ -1,64 +1,52 @@
 ({
-    "rooms": [
-        (
+    "rooms": {
+        RoomR: (
             "rooms/room_r.gltf#Scene0",
-            WithWFCType(
-                "room_r",
-                Concrete(WFCConcreteTile({
-                    X: WFCTileTransform (
-                        mirrored: false,
-                        rotation: Deg0
-                    )
-                }))
-            )
+            Concrete(WFCConcreteTile({
+                X: WFCTileTransform (
+                    mirrored: false,
+                    rotation: Deg0
+                )
+            }))
         ),
-        (
+        RoomRL: (
             "rooms/room_r_l.gltf#Scene0",
-            WithWFCType(
-                "room_r_l",
-                Possible(Concrete([
-                    WFCConcreteTile({
-                        X: WFCTileTransform (
-                            mirrored: false,
-                            rotation: Deg0
-                        )
-                    }),
-                    WFCConcreteTile({
-                        Y: WFCTileTransform (
-                            mirrored: true,
-                            rotation: Deg0
-                        )
-                    })
-                ]))
-            )
-        ),
-        (
-            "rooms/room_r_l_b.gltf#Scene0",
-            WithWFCType(
-                "room_r_l_b",
-                Concrete(WFCConcreteTile({
+            Possible(Concrete([
+                WFCConcreteTile({
                     X: WFCTileTransform (
                         mirrored: false,
                         rotation: Deg0
-                    ),
+                    )
+                }),
+                WFCConcreteTile({
                     Y: WFCTileTransform (
-                        mirrored: false,
-                        rotation: Deg90
+                        mirrored: true,
+                        rotation: Deg0
                     )
-                }))
-            )
+                })
+            ]))
         ),
-        (
+        RoomRLB: (
+            "rooms/room_r_l_b.gltf#Scene0",
+            Concrete(WFCConcreteTile({
+                X: WFCTileTransform (
+                    mirrored: false,
+                    rotation: Deg0
+                ),
+                Y: WFCTileTransform (
+                    mirrored: false,
+                    rotation: Deg90
+                )
+            }))
+        ),
+        RoomRLBF: (
             "rooms/room_r_l_b_f.gltf#Scene0",
-            WithWFCType(
-                "room_r_l_b_f",
-                Possible(Settings({
-                    X: WFCPossibleTileTransform (
-                     mirrorable: true,
-                     rotations: [Deg0, Deg180]
-                    )
-                }))
-            )
-        ),
-    ]
+            Possible(Settings({
+                X: WFCPossibleTileTransform (
+                 mirrorable: true,
+                 rotations: [Deg0, Deg180]
+                )
+            }))
+        )
+    }
 })

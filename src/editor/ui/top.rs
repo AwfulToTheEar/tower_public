@@ -1,10 +1,6 @@
-﻿use crate::general_controls::{ControlMode, SelectType};
-use crate::multi_select::MultiSelectType;
-use crate::ui::EguiViewport;
+﻿use crate::general_controls::{ControlMode, MultiSelectType, SelectType};
 use crate::world::GroundPlain;
 use bevy::prelude::*;
-use bevy::window::PrimaryWindow;
-use bevy_inspector_egui::egui;
 use bevy_inspector_egui::egui::Ui;
 use enum_iterator::all;
 use crate::ui::tiles::Pane;
@@ -65,5 +61,4 @@ pub fn setup_top(
             }
         }
     });
-    //ui.allocate_rect(ui.available_rect_before_wrap(), egui::Sense::hover());
 }

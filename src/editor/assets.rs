@@ -1,20 +1,25 @@
-﻿use crate::ui::FilePath;
+﻿use crate::ui::InputFilePath;
+use bevy::asset::AssetPath;
 use bevy::dev_tools::states::log_transitions;
+use bevy::log::tracing_subscriber::util::SubscriberInitExt;
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy_asset_loader::prelude::*;
 use bevy_common_assets::ron::RonAssetPlugin;
-use std::collections::HashMap;
-use wfc::prelude::{WFCInput, WFCTile, WFCTileTransformAxis3D, WithWFCType};
+use glob::glob;
+use std::path::{Path, PathBuf};
+use wfc::prelude::{WFCInput, WFCTile, WFCTileTransformAxis3D, WFCTileType, WithWFCType};
+use crate::EditorTileType;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(RonAssetPlugin::<ModuleMetadataCollections>::new(&[
         "collections.ron",
     ]))
     .add_plugins(RonAssetPlugin::<
-        WFCInput<UVec3, IVec3, WFCTileTransformAxis3D>,
+        WFCInput<UVec3, IVec3, WFCTileTransformAxis3D, EditorTileType>,
     >::new(&["input.ron"]))
     .init_state::<ModuleAssetState>()
-    .init_state::<InputAssetState>()
+    .add_sub_state::<InputAssetState>()
     .init_resource::<SelectedCollection>()
     .add_loading_state(
         LoadingState::new(ModuleAssetState::default())
@@ -23,12 +28,12 @@ pub fn plugin(app: &mut App) {
     )
     .add_loading_state(
         LoadingState::new(ModuleAssetState::DynamicAssetsSet)
-            .load_collection::<ModuleSceneAssets>()
+            .load_collection::<ModuleSceneHandles>()
             .continue_to_state(ModuleAssetState::Loaded),
     )
     .add_loading_state(
         LoadingState::new(InputAssetState::DynamicAssetsSet)
-            .load_collection::<InputAsset>()
+            .load_collection::<InputHandles>()
             .continue_to_state(InputAssetState::Loaded),
     )
     .add_systems(OnEnter(InputAssetState::Loading), set_dynamic_input_assets)
@@ -40,7 +45,6 @@ pub fn plugin(app: &mut App) {
         OnEnter(ModuleAssetState::CollectionSelected),
         handle_collection_selected,
     )
-    .add_systems(OnEnter(ModuleAssetState::Loaded), start_loading_input)
     .add_systems(Update, log_transitions::<ModuleAssetState>);
 }
 
@@ -54,21 +58,33 @@ pub enum ModuleAssetState {
     Loaded,
 }
 
-#[derive(States, Eq, PartialEq, Clone, Hash, Debug, Default)]
+#[derive(SubStates, Eq, PartialEq, Clone, Hash, Debug, Default)]
+#[source(ModuleAssetState = ModuleAssetState::Loaded)]
 pub enum InputAssetState {
     #[default]
-    Waiting,
     Loading,
     DynamicAssetsSet,
     Loaded,
 }
 
-#[derive(Resource, Default)]
-pub struct SelectedCollection(pub Option<String>);
+pub type CollectionId = String;
+pub type MetadataAssetPath = String;
 
-#[derive(serde::Deserialize, Asset, TypePath)]
+#[derive(Eq, PartialEq, Hash, Deref, DerefMut, Debug)]
+pub struct FullPath(pub String);
+
+impl MapKey for FullPath {
+    fn from_asset_path(path: &AssetPath) -> Self {
+        Self(path.to_string())
+    }
+}
+
+#[derive(Resource, Default, Deref, DerefMut)]
+pub struct SelectedCollection(pub Option<CollectionId>);
+
+#[derive(serde::Deserialize, Asset, TypePath, Deref, DerefMut)]
 pub struct ModuleMetadataCollections(
-    pub HashMap<String, Vec<(String, WithWFCType<WFCTile<WFCTileTransformAxis3D>>)>>,
+    pub HashMap<CollectionId, HashMap<EditorTileType, (MetadataAssetPath, WFCTile<WFCTileTransformAxis3D>)>>,
 );
 
 #[derive(AssetCollection, Resource)]
@@ -78,31 +94,106 @@ pub struct ModuleMetadata {
 }
 
 #[derive(AssetCollection, Resource)]
-pub struct ModuleSceneAssets {
-    #[asset(key = "collection", collection(typed))]
-    pub assets: Vec<Handle<WorldAsset>>,
+pub struct ModuleSceneHandles {
+    #[asset(key = "collection", collection(typed, mapped))]
+    pub handles: HashMap<FullPath, Handle<WorldAsset>>,
 }
 
-#[derive(AssetCollection, Resource)]
-pub struct InputAsset {
-    #[asset(key = "input")]
-    pub input: Handle<WFCInput<UVec3, IVec3, WFCTileTransformAxis3D>>,
+#[derive(Eq, PartialEq, Hash, Default, Reflect, Clone, Debug)]
+pub struct InputPath {
+    path: AssetPath<'static>,
+    file_name: String
 }
 
-fn start_loading_input(mut next_asset_state: ResMut<NextState<InputAssetState>>) {
-    next_asset_state.set(InputAssetState::Loading);
+impl InputPath {
+    pub fn full_path(&self) -> PathBuf {
+        Path::new("assets").join(self.path_with_file_name_and_extension())
+    }
+    pub fn path(&self) -> AssetPath {
+        AssetPath::from_path_buf(self.path_with_file_name_and_extension())
+    }
+    
+    pub fn path_without_extension(&self) -> AssetPath {
+        AssetPath::from_path_buf(self.path_with_file_name())
+    }
+
+    pub fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    fn path_with_file_name_and_extension(&self) -> PathBuf {
+        self.path.path().join(format!("{}.input.ron", self.file_name))
+    }
+
+    fn path_with_file_name(&self) -> PathBuf {
+        self.path.path().join(self.file_name.clone())
+    }
+}
+
+impl TryFrom<PathBuf> for InputPath {
+    type Error = BevyError;
+
+    fn try_from(path: PathBuf) -> Result<Self> {
+        let mut path_iter = path.into_iter();
+        path_iter.next();
+        Self::try_from(AssetPath::from(path_iter.as_path().to_path_buf()))
+    }
+}
+
+impl TryFrom<AssetPath<'_>> for InputPath {
+    type Error = BevyError;
+    fn try_from(path: AssetPath) -> Result<Self> {
+        let mut path = path.path().to_path_buf();
+        let file_name = path
+            .iter()
+            .last().ok_or("path empty")?
+            .to_str().ok_or("path not valid utf8")?
+            .split(".")
+            .next().unwrap_or_else(|| unreachable!()).to_string();
+        path.pop();
+        Ok(Self{
+            path: AssetPath::from_path_buf(path),
+            file_name
+        })
+    }
+}
+
+impl MapKey for InputPath {
+    fn from_asset_path(path: &AssetPath) -> Self {
+        Self::try_from(path.clone()).unwrap_or_else(|err| {
+            warn!("Could not convert path to InputPath: {:?}, {}", path, err);
+            InputPath::default()
+        })
+    }
+}
+
+#[derive(AssetCollection, Resource, Deref)]
+pub struct InputHandles {
+    #[asset(key = "input_collection", collection(typed, mapped))]
+    pub input_collection:
+        HashMap<InputPath, Handle<WFCInput<UVec3, IVec3, WFCTileTransformAxis3D, EditorTileType>>>,
 }
 
 fn set_dynamic_input_assets(
-    file_path: Res<FilePath>,
     mut next_asset_state: ResMut<NextState<InputAssetState>>,
     mut dynamic_assets: ResMut<DynamicAssets>,
 ) {
+    let Ok(paths) = glob("assets/**/*.input.ron") else {
+        return;
+    };
+
+    let paths = paths
+        .flat_map(|result| match result {
+            Ok(path) => Some(InputPath::try_from(path).ok()?.path().to_string()),
+            Err(err) => {
+                None
+            }
+        })
+        .collect::<Vec<_>>();
+    
     dynamic_assets.register_asset(
-        "input",
-        Box::new(StandardDynamicAsset::File {
-            path: format!("{}.input.ron", file_path.0),
-        }),
+        "input_collection",
+        Box::new(StandardDynamicAsset::Files { paths }),
     );
     next_asset_state.set(InputAssetState::DynamicAssetsSet);
 }
@@ -117,7 +208,7 @@ fn handle_metadata_loaded(
         .get(asset_metadata.collections.id())
         .ok_or("")?;
 
-    let first_asset_path_collection: &String = asset_path_collections.0.keys().next().ok_or("")?;
+    let first_asset_path_collection: &CollectionId = asset_path_collections.keys().next().ok_or("")?;
 
     next_asset_state.set(ModuleAssetState::CollectionSelected);
     selected_collection.0 = Some(first_asset_path_collection.clone());
@@ -139,15 +230,14 @@ fn handle_collection_selected(
         .get(asset_metadata.collections.id())
         .ok_or("")?;
 
-    let assets = asset_path_collections
-        .0
+    let paths = asset_path_collections
         .get(path)
         .ok_or("")?
         .iter()
-        .map(|(p, _)| StandardDynamicAsset::File { path: p.clone() })
+        .map(|(_, (p, _))|  p.clone())
         .collect::<Vec<_>>();
 
-    dynamic_assets.register_asset("collection", Box::new(assets));
+    dynamic_assets.register_asset("collection", Box::new(StandardDynamicAsset::Files {paths}));
 
     next_asset_state.set(ModuleAssetState::DynamicAssetsSet);
 

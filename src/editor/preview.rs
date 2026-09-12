@@ -1,4 +1,4 @@
-﻿use crate::assets::{ModuleMetadata, ModuleAssetState, ModuleSceneAssets, ModuleMetadataCollections, SelectedCollection};
+﻿use crate::assets::{FullPath, ModuleAssetState, ModuleMetadata, ModuleMetadataCollections, ModuleSceneHandles, SelectedCollection};
 use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
@@ -7,6 +7,7 @@ use bevy::render::render_resource::{
 };
 use bevy_inspector_egui::bevy_egui::{EguiTextureHandle, EguiUserTextures};
 use wfc::prelude::{WFCTile, WFCTileTransformAxis3D, WithWFCType};
+use crate::EditorTileType;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(OnEnter(ModuleAssetState::Loaded), spawn_previews)
@@ -17,7 +18,7 @@ pub fn plugin(app: &mut App) {
 pub struct Preview {
     pub image: Handle<Image>,
     pub scene: Handle<WorldAsset>,
-    pub module: WithWFCType<WFCTile<WFCTileTransformAxis3D>>,
+    pub module: WithWFCType<EditorTileType, WFCTile<WFCTileTransformAxis3D>>,
 }
 
 #[derive(Component, Reflect)]
@@ -35,7 +36,7 @@ fn spawn_previews(
     mut commands: Commands,
     metadata: Res<ModuleMetadata>,
     selected_collection: Res<SelectedCollection>,
-    editor_assets: Res<ModuleSceneAssets>,
+    editor_handles: Res<ModuleSceneHandles>,
     asset_collections: Res<Assets<ModuleMetadataCollections>>,
     mut images: ResMut<Assets<Image>>,
     mut egui_user_textures: ResMut<EguiUserTextures>,
@@ -68,22 +69,30 @@ fn spawn_previews(
 
     let selected_collection = selected_collection.0.as_ref().unwrap();
 
-    let Some(collections) = asset_collections.get(metadata.collections.id()).map(|collections| collections.0.get(selected_collection).unwrap()) else {
+    let Some(collections) = asset_collections
+        .get(metadata.collections.id())
+        .map(|collections| collections.get(selected_collection).unwrap())
+    else {
         return;
     };
-
-    for (index, handle) in editor_assets.assets.iter().enumerate() {
+    
+    for (index, (type_id, (path, tile))) in collections.iter().enumerate() {
         let image_handle = images.add(image.clone());
         egui_user_textures.add_image(EguiTextureHandle::Strong(image_handle.clone()));
 
-        let module = collections.get(index).map(|(_, module)| module.clone()).unwrap_or_default();
+        let module = WithWFCType(type_id.clone(), tile.clone());
 
-        let layer = RenderLayers::layer(10 + index);
+        let Some(handle) = editor_handles.handles.get(&FullPath(path.clone())) else {
+            continue;
+        };
+
+        let layer = RenderLayers::from_layers(&[10 + index]);
         let camera_transform =
             Transform::from_translation(Vec3::new(0., 2., -2.)).looking_at(Vec3::ZERO, Vec3::Y);
 
         commands
             .spawn_scene(bsn! {
+                Name("Preview")
                 Preview {
                     image: {image_handle.clone()},
                     scene: {handle.clone()},

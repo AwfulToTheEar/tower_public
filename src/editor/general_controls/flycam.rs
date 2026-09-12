@@ -1,20 +1,20 @@
-﻿use crate::world::MainCamera;
+﻿use std::marker::PhantomData;
+use crate::world::MainCamera;
 use avian3d::prelude::LinearVelocity;
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_enhanced_input::prelude::*;
-use crate::ui::EguiPointer;
 
-pub fn plugin(app: &mut App) {
-    app.add_input_context::<FlyCam>()
+pub fn plugin<M: Send + Sync + 'static + Unpin>(app: &mut App) {
+    app.add_input_context::<FlyCam<M>>()
         .init_resource::<FlyCamSettings>()
-        .add_observer(add_fly_cam_controls)
-        .add_observer(remove_fly_cam_controls)
-        .add_observer(apply_move)
-        .add_observer(stop_move)
-        .add_observer(apply_rotate)
-        .add_systems(Update, (trigger_rotate, toggle_cursor, reset_velocity));
+        .add_observer(add_fly_cam_controls::<M>)
+        .add_observer(remove_fly_cam_controls::<M>)
+        .add_observer(apply_move::<M>)
+        .add_observer(stop_move::<M>)
+        .add_observer(apply_rotate::<M>)
+        .add_systems(Update, (trigger_rotate::<M>, toggle_cursor::<M>, reset_velocity::<M>));
 }
 
 #[derive(Resource)]
@@ -33,7 +33,7 @@ impl Default for FlyCamSettings {
 }
 
 #[derive(Component, Default, Clone)]
-pub struct FlyCam;
+pub struct FlyCam<M>(PhantomData<M>);
 
 #[derive(InputAction)]
 #[action_output(Vec3)]
@@ -43,9 +43,9 @@ struct Move;
 #[action_output(Vec2)]
 struct Rotate;
 
-fn add_fly_cam_controls(event: On<Add, FlyCam>, mut commands: Commands) {
+fn add_fly_cam_controls<M: Send + Sync + 'static>(event: On<Add, FlyCam<M>>, mut commands: Commands) {
     commands.entity(event.entity).insert(actions!(
-        FlyCam[(
+        FlyCam<M>[(
             Action::<Move>::new(),
             Bindings::spawn(Spatial::new(
                 KeyCode::KeyW,
@@ -59,12 +59,14 @@ fn add_fly_cam_controls(event: On<Add, FlyCam>, mut commands: Commands) {
     ));
 }
 
-fn remove_fly_cam_controls(event: On<Remove, FlyCam>, mut commands: Commands) {
-    commands.entity(event.entity).despawn_related::<Actions<FlyCam>>();
+fn remove_fly_cam_controls<M: Send + Sync + 'static>(event: On<Remove, FlyCam<M>>, mut commands: Commands) {
+    commands
+        .entity(event.entity)
+        .despawn_related::<Actions<FlyCam<M>>>();
 }
 
-fn toggle_cursor(
-    s_fly_cam_activity: Single<&ContextActivity<FlyCam>, Changed<ContextActivity<FlyCam>>>,
+fn toggle_cursor<M: Send + Sync + 'static>(
+    s_fly_cam_activity: Single<&ContextActivity<FlyCam<M>>, Changed<ContextActivity<FlyCam<M>>>>,
     mut primary_cursor_options: Single<&mut CursorOptions, With<PrimaryWindow>>,
 ) {
     if ***s_fly_cam_activity {
@@ -77,10 +79,10 @@ fn toggle_cursor(
     primary_cursor_options.visible = true;
 }
 
-fn reset_velocity(
+fn reset_velocity<M: Send + Sync + 'static>(
     s_fly_cam: Single<
-        (&mut LinearVelocity, &ContextActivity<FlyCam>),
-        Changed<ContextActivity<FlyCam>>,
+        (&mut LinearVelocity, &ContextActivity<FlyCam<M>>),
+        Changed<ContextActivity<FlyCam<M>>>,
     >,
 ) {
     let (mut velocity, activity) = s_fly_cam.into_inner();
@@ -92,10 +94,10 @@ fn reset_velocity(
     velocity.0 = Vec3::ZERO;
 }
 
-fn apply_move(
+fn apply_move<M: Send + Sync + 'static + Unpin>(
     event: On<Fire<Move>>,
-    s_main_camera: Single<&Transform, With<MainCamera>>,
-    mut s_fly_cam: Single<&mut LinearVelocity, With<FlyCam>>,
+    s_main_camera: Single<&Transform, With<MainCamera<M>>>,
+    mut s_fly_cam: Single<&mut LinearVelocity, With<FlyCam<M>>>,
     fly_cam_settings: Res<FlyCamSettings>,
 ) {
     s_fly_cam.0 = ((s_main_camera.rotation * Vec3::new(event.value.x, 0., event.value.z))
@@ -103,14 +105,14 @@ fn apply_move(
         * fly_cam_settings.movement_speed;
 }
 
-fn stop_move(_: On<Complete<Move>>, mut s_fly_cam: Single<&mut LinearVelocity, With<FlyCam>>) {
+fn stop_move<M: Send + Sync + 'static>(_: On<Complete<Move>>, mut s_fly_cam: Single<&mut LinearVelocity, With<FlyCam<M>>>) {
     s_fly_cam.0 = Vec3::ZERO;
 }
 
-fn apply_rotate(
+fn apply_rotate<M: Send + Sync + 'static + Unpin>(
     event: On<Fire<Rotate>>,
     fly_cam_settings: Res<FlyCamSettings>,
-    mut s_fly_cam: Single<&mut Transform, With<MainCamera>>,
+    mut s_fly_cam: Single<&mut Transform, With<MainCamera<M>>>,
 ) {
     let (mut yaw, mut pitch, _) = s_fly_cam.rotation.to_euler(EulerRot::YXZ);
     pitch -= (fly_cam_settings.sensitivity * event.value.y).to_radians();
@@ -123,11 +125,10 @@ fn apply_rotate(
         Quat::from_axis_angle(Vec3::Y, yaw) * Quat::from_axis_angle(Vec3::X, pitch);
 }
 
-fn trigger_rotate(
+fn trigger_rotate<M: Send + Sync + 'static>(
     mut commands: Commands,
-    egui_pointer: Res<EguiPointer>,
     s_window: Single<&Window, With<PrimaryWindow>>,
-    rotate_action: Single<Entity, With<Action<Rotate>>>,
+    rotate_action: Single<Entity, (With<Action<Rotate>>, With<ActionOf<FlyCam<M>>>)>,
     mut mouse_motion: MessageReader<MouseMotion>,
 ) {
     let mut value = Vec2::ZERO;

@@ -1,7 +1,7 @@
-﻿use crate::flycam::FlyCam;
-use crate::general_controls::GeneralControls;
+﻿use crate::general_controls::GeneralControls;
+use crate::ui::camera_view::CameraViewMarker;
 use avian3d::prelude::*;
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::visibility::{Layer, RenderLayers};
 use bevy::camera::{CameraOutputMode, RenderTarget};
 use bevy::dev_tools::infinite_grid::{InfiniteGrid, InfiniteGridPlugin, InfiniteGridSettings};
 use bevy::feathers::palette::{X_AXIS, Y_AXIS, Z_AXIS};
@@ -14,11 +14,16 @@ use bevy_inspector_egui::bevy_egui::{
     EguiGlobalSettings, EguiTextureHandle, EguiUserTextures, PrimaryEguiContext,
 };
 use enum_iterator::Sequence;
+use std::marker::PhantomData;
+use crate::ui::wfc_output_view::WFCOutputViewMarker;
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(InfiniteGridPlugin)
         .init_state::<GroundPlain>()
-        .add_observer(on_add_main_camera)
+        .add_observer(on_add_main_camera::<CameraViewMarker>)
+        .add_observer(on_add_main_camera::<WFCOutputViewMarker>)
+        .add_observer(set_main_camera_render_layers::<CameraViewMarker>)
+        .add_observer(set_main_camera_render_layers::<WFCOutputViewMarker>)
         .add_systems(Startup, (world.spawn(), disable_equi_auto_create))
         .add_systems(
             Update,
@@ -26,16 +31,23 @@ pub fn plugin(app: &mut App) {
         );
 }
 
+pub trait WithRenderLayer {
+    const RENDER_LAYER: Layer;
+}
+
 #[derive(SceneComponent, Default, Clone, FromTemplate)]
 #[scene(MainCameraProps)]
-pub struct MainCamera(pub Handle<Image>);
+pub struct MainCamera<M: Send + Sync + 'static + Unpin> {
+    phantom: PhantomData<M>,
+    pub target: Handle<Image>,
+}
 
 #[derive(Default)]
 pub struct MainCameraProps {
-    size: UVec2,
+    pub(crate) size: UVec2,
 }
 
-impl MainCamera {
+impl<M: Send + Sync + 'static + Unpin> MainCamera<M> {
     fn scene(props: MainCameraProps) -> impl Scene {
         let size = Extent3d {
             width: props.size.x,
@@ -63,8 +75,10 @@ impl MainCamera {
         image.resize(size);
 
         bsn! {
-            Self(asset_value(image))
             Name("MainCamera")
+            MainCamera<M> {
+                target: asset_value(image)
+            }
             Camera3d
         }
     }
@@ -145,38 +159,28 @@ fn world() -> impl SceneList {
             },
             clear_color: ClearColorConfig::Custom(Color::NONE),
         },
-        Name("General Controls")
-        GeneralControls
-        template_value(RigidBody::Kinematic)
-        LinearVelocity(Vec3::ZERO)
-        Visibility
-        Transform {
-            translation: {camera_transform.translation},
+        @GeneralControls<CameraViewMarker> {
+            @camera_transform: camera_transform
+        },
+        @GeneralControls<WFCOutputViewMarker> {
+            @camera_transform: camera_transform
         }
-        Children [
-            Transform {
-                rotation: {camera_transform.rotation},
-            }
-            @MainCamera {
-                @size: UVec2::new(1280, 720),
-            }
-        ]
     }
 }
 
-fn on_add_main_camera(
-    _: On<Add, MainCamera>,
+fn on_add_main_camera<M: Send + Sync + 'static + Unpin>(
+    _: On<Add, MainCamera<M>>,
     mut commands: Commands,
     mut egui_user_textures: ResMut<EguiUserTextures>,
-    s_main_camera: Single<(Entity, &MainCamera)>,
+    s_main_camera: Single<(Entity, &MainCamera<M>)>,
 ) {
     let (entity, main_camera) = s_main_camera.into_inner();
 
-    egui_user_textures.add_image(EguiTextureHandle::Strong(main_camera.0.clone()));
+    egui_user_textures.add_image(EguiTextureHandle::Strong(main_camera.target.clone()));
 
     commands
         .entity(entity)
-        .insert(RenderTarget::Image(main_camera.0.clone().into()));
+        .insert(RenderTarget::Image(main_camera.target.clone().into()));
 }
 
 fn disable_equi_auto_create(mut egui_global_settings: ResMut<EguiGlobalSettings>) {
@@ -195,4 +199,13 @@ fn update_infinite_grid_rotation(
 
     settings.z_axis_color = forward;
     settings.x_axis_color = right;
+}
+
+fn set_main_camera_render_layers<M: WithRenderLayer + Send + Sync + 'static + Unpin>(
+    event: On<Add, MainCamera<M>>,
+    mut commands: Commands,
+) {
+    commands
+        .entity(event.entity)
+        .insert(RenderLayers::default().with(M::RENDER_LAYER));
 }
