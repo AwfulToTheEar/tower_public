@@ -61,16 +61,9 @@ pub fn check_hit(
             let mut penetration = damage.penetration as i32;
             let mut sections = damage.sections;
 
-            info!(
-                "{} hit {}, dealing {:?} damage",
-                entity, colliding_entity, damage
-            );
-
             if let Some(armor) = option_armor.as_mut() {
                 while let Some(section) = armor.iter_mut().last() {
                     penetration -= *section as i32;
-
-                    info!("penetration: {}, section: {}", penetration, *section);
 
                     if penetration < 0 {
                         *section = -penetration as u32;
@@ -84,8 +77,6 @@ pub fn check_hit(
                         break;
                     }
                 }
-
-                info!("target has {:?} armor", armor);
             }
 
             if sections == 0 || penetration < 0 {
@@ -95,14 +86,10 @@ pub fn check_hit(
             if sections >= health.current {
                 health.current = 0;
                 commands.trigger(Died(entity));
-
-                info!("target has {:?} health", health);
                 continue;
             }
 
             health.current -= sections;
-
-            info!("target has {:?} health", health);
         }
     }
 }

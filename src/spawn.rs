@@ -4,7 +4,6 @@ use crate::projectile::{FireSound, ProjectileSpeed};
 use crate::weapon::FromWeapon;
 use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::LinearVelocity;
-use bevy::ecs::VariantDefaults;
 use bevy::prelude::*;
 use std::f32::consts::PI;
 use std::marker::PhantomData;
@@ -89,7 +88,7 @@ impl<S: SpawnSceneOrigin> Spawner<S> {
     fn scene(props: SpawnerProps) -> impl Scene {
         bsn! {
             Name("Spawner")
-            template_value(props.attached_to)
+            props.attached_to
         }
     }
 }
@@ -113,7 +112,7 @@ pub struct SpawnOrigins(Vec<Entity>);
 #[reflect(Component)]
 pub struct SpawnOriginOf(pub Entity);
 
-#[derive(Component, Reflect, Default, VariantDefaults, Clone, Debug)]
+#[derive(Component, Reflect, Default, Clone, Debug)]
 #[reflect(Component)]
 pub enum SpawnAttachedTo {
     #[default]
@@ -165,7 +164,7 @@ pub struct Spawns(Vec<Entity>);
 pub struct SpawnedBy(pub Entity);
 
 fn on_add_spawner_origin(
-    event: On<Add, SpawnOriginOf>,
+    event: On<Add<SpawnOriginOf>>,
     mut commands: Commands,
     q_spawner_origins: Query<&SpawnOriginOf>,
 ) {
@@ -265,8 +264,8 @@ fn on_spawn_generic_scene(
             .spawn_scene(bsn! {
                 SpawnedBy({event.entity})
                 ChildOf(entity)
-                template_value(event.transform)
-                {scene}
+                event.transform
+                @{scene}
             })
             .expect("could not spawn scene");
     });

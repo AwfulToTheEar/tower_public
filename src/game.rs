@@ -61,7 +61,7 @@ fn tick_despawn_after(mut q_despawn_after: Query<&mut DespawnAfter>, time: Res<T
 }
 
 fn on_despawn_link(
-    link: On<Despawn, DespawnLink>,
+    link: On<Despawn<DespawnLink>>,
     mut commands: Commands,
     q_despawn_links: Query<&DespawnLink>,
 ) {

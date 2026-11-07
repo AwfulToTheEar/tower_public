@@ -96,6 +96,12 @@
 				"skein":[
 					{
 						"api::PlayerCamera":{}
+					},
+					{
+						"bevy_ui::ui_node::IsDefaultUiCamera":{}
+					},
+					{
+						"api::UiCameraMarker":{}
 					}
 				]
 			},

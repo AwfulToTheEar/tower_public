@@ -10,7 +10,6 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::template::EntityTemplate;
 use bevy::input::common_conditions::input_pressed;
 use bevy::input::mouse::MouseMotion;
-use bevy::math::bounding::{Aabb2d, BoundingVolume};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::prelude::*;
@@ -222,7 +221,7 @@ fn weapon_slow(owner: Entity) -> impl Scene {
     }
 }
 
-fn add_cursor(camera_pivot: On<Add, PlayerCameraPivot>, mut commands: Commands) {
+fn add_cursor(camera_pivot: On<Add<PlayerCameraPivot>>, mut commands: Commands) {
     commands
         .entity(camera_pivot.entity)
         .with_children(|parent| {
@@ -231,7 +230,7 @@ fn add_cursor(camera_pivot: On<Add, PlayerCameraPivot>, mut commands: Commands) 
 }
 
 fn add_player_tnua(
-    player: On<Add, Player>,
+    player: On<Add<Player>>,
     mut commands: Commands,
     mut control_scheme_configs: ResMut<Assets<ControlSchemeConfig>>,
 ) {
@@ -252,31 +251,34 @@ fn add_player_tnua(
     ));
 }
 
-fn add_player_controls(player: On<Add, Player>, mut commands: Commands) {
-    commands.entity(player.entity).insert(actions!(Player[
-        (
-            Action::<SpinLeft>::new(),
-            bindings![KeyCode::KeyQ],
-        ),
-        (
-            Action::<SpinRight>::new(),
-            bindings![KeyCode::KeyE],
-        ),
-        (
-            Action::<Shoot>::new(),
-            bindings![MouseButton::Left],
-        ),
-        (
-            Action::<Move>::new(),
-            Bindings::spawn(
-                Cardinal::wasd_keys(),
-            )
-        )
-    ]));
+fn add_player_controls(player: On<Add<Player>>, mut commands: Commands) {
+    commands.entity(player.entity).apply_scene(bsn! {
+        Actions<Player> [
+            Action::<SpinLeft>::new()
+            Bindings [
+                Binding(KeyCode::KeyQ)
+            ]
+            --
+            Action::<SpinRight>::new()
+            Bindings [
+                Binding(KeyCode::KeyE)
+            ]
+            --
+            Action::<Shoot>::new()
+            Bindings [
+                Binding(MouseButton::Left)
+            ]
+            --
+            Action::<Move>::new()
+            Bindings [
+                {preset::cardinal::wasd_keys()}
+            ]
+        ]
+    });
 }
 
 fn add_player_weapon(
-    player: On<Add, Player>,
+    player: On<Add<Player>>,
     mut commands: Commands,
     children: Query<&Children>,
     q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
@@ -288,7 +290,7 @@ fn add_player_weapon(
     }) {
         commands.entity(entity).apply_scene(bsn! {
             Children [
-                weapon_fast(player.entity)
+                @weapon_fast(player.entity)
             ]
         });
     }
@@ -310,7 +312,7 @@ fn set_player_weapon_fast(
             .despawn_children()
             .apply_scene(bsn! {
                 Children [
-                    weapon_fast(s_player.entity())
+                    @weapon_fast(s_player.entity())
                 ]
             });
     }
@@ -332,7 +334,7 @@ fn set_player_weapon_medium(
             .despawn_children()
             .apply_scene(bsn! {
                 Children [
-                    weapon_medium(s_player.entity())
+                    @weapon_medium(s_player.entity())
                 ]
             });
     }
@@ -354,7 +356,7 @@ fn set_player_weapon_slow(
             .despawn_children()
             .apply_scene(bsn! {
                 Children [
-                    weapon_slow(s_player.entity())
+                    @weapon_slow(s_player.entity())
                 ]
             });
     }

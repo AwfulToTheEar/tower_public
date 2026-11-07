@@ -1,4 +1,5 @@
 use crate::audio::sound_effect;
+use crate::game::DespawnAfter;
 use crate::map::Map;
 use crate::projectile::{FireSound, ProjectileSpeed};
 use crate::spawn::{
@@ -6,7 +7,6 @@ use crate::spawn::{
     SpawnOrigins, SpawnRate, SpawnScene, SpawnSceneOrigin, SpawnTriggered, SpawnUtils, SpawnedBy,
     Spawner,
 };
-use crate::game::DespawnAfter;
 use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::LinearVelocity;
 use bevy::ecs::template::{EntityTemplate, TemplateContext};
@@ -151,7 +151,6 @@ fn on_from_weapon_spawn_triggered(
     }
 
     if let Some(fire_sound) = option_fire_sound {
-        info!("fire sound being played");
         commands.spawn_scene(sound_effect(fire_sound.0.clone()));
     }
 }
@@ -169,7 +168,7 @@ fn on_spawn_weapon_scene(
     let linear_velocity = event
         .data
         .velocity
-        .map(|velocity| template_value(LinearVelocity(velocity)));
+        .map(|velocity| bsn! {LinearVelocity(velocity)});
 
     let entity = match event.attached_to {
         SpawnAttachedTo::Map => map.entity(),
@@ -185,9 +184,9 @@ fn on_spawn_weapon_scene(
             .spawn_scene(bsn! {
                 SpawnedBy({event.entity})
                 ChildOf(entity)
-                template_value(event.transform)
-                {scene}
-                {linear_velocity}
+                event.transform
+                @{scene}
+                @{linear_velocity}
             })
             .expect("could not spawn scene");
     });

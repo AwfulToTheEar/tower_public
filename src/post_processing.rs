@@ -213,6 +213,7 @@ fn init_post_process_pipeline(
 #[reflect(Component, Default)]
 #[type_path = "api"]
 #[require(RenderLayers::layer(1))]
+#[extract_app(RenderApp)]
 pub struct PostProcessSettings {
     radius: f32,
     window_size: Vec2,

@@ -40,7 +40,7 @@ fn main() {
         ))
         .add_plugins((
             player::plugin,
-            post_processing::plugin,
+            //post_processing::plugin,
             map::plugin,
             audio::plugin,
             damage::plugin,
@@ -164,7 +164,7 @@ fn load_animations(asset_server: Res<AssetServer>, mut animations: ResMut<Animat
 }
 
 fn run_animation(
-    animatable: On<Add, AnimationPlayer>,
+    animatable: On<Add<AnimationPlayer>>,
     mut commands: Commands,
     animations: Res<Animations>,
     mut graphs: ResMut<Assets<AnimationGraph>>,

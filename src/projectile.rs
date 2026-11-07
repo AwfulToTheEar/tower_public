@@ -3,7 +3,6 @@ use crate::game::{DespawnLink, DespawnOnCollision};
 use avian3d::{
     collision::collider::Collider,
     dynamics::rigid_body::{LinearVelocity, RigidBody},
-    math::Scalar,
 };
 use bevy::prelude::*;
 use std::f32::consts::PI;
@@ -66,19 +65,21 @@ impl Default for ProjectileProps {
 
 impl Projectile {
     fn scene(props: ProjectileProps) -> impl Scene {
+        let despawn_on_collision = props.despawn_on_collision.then_some(bsn! {DespawnOnCollision});
         bsn! {
             #Projectile
-            template_value(props.damage)
-            template_value(RigidBody::Kinematic)
+            props.damage
+            RigidBody::Kinematic
             LinearVelocity({props.velocity})
             Visibility::Inherited
             HitSound({props.hit_sound_path})
             Children [
                 HurtBoxOf(#Projectile)
-                {props.despawn_on_collision.then_some(template_value(DespawnOnCollision))}
+                @{despawn_on_collision}
                 DespawnLink(#Projectile)
-                Collider::cuboid(Scalar::from(props.size.x), Scalar::from(props.size.y), Scalar::from(props.size.z))
-                Transform,
+                Collider::cuboid(props.size.x, props.size.y, props.size.z)
+                Transform
+                --
                 WorldAssetRoot({props.world_asset_path})
                 Transform {
                     rotation: Quat::from_rotation_z(PI / 2.),
