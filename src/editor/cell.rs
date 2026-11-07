@@ -8,6 +8,9 @@ use bevy::prelude::*;
 use std::collections::HashMap;
 use std::default::Default;
 use std::marker::PhantomData;
+use bevy_ghx_proc_gen::proc_gen::generator::model::Model;
+use bevy_ghx_proc_gen::proc_gen::generator::socket::SocketsCartesian3D;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
 use wfc::prelude::{
     WFCInputTile, WFCTile, WFCTileState, WFCTileTransformAxis3D, WithWFCType,
 };
@@ -45,7 +48,7 @@ pub fn plugin<M: WithRenderLayer + Send + Sync + 'static>(app: &mut App) {
                 )
                     .in_set(CellSystems::UpdateModulesAndPreviews),
                 set_module_scene::<M>.after(CellSystems::CycleModules),
-                set_wfc_input_tile::<M>.in_set(CellSystems::SetWFCInputTile),
+                //set_wfc_input_tile::<M>.in_set(CellSystems::SetWFCInputTile),
             )
                 .chain(),
         );
@@ -73,7 +76,7 @@ pub struct Cell<M>(PhantomData<M>);
 #[derive(Component, Clone, Default)]
 pub struct Overwrite;
 
-#[derive(Component, Eq, PartialEq, Debug, Clone, Deref, DerefMut)]
+#[derive(Component, PartialEq, Debug, Clone, Deref, DerefMut)]
 pub struct Modules(pub HashMap<EditorTileType, Module>);
 
 #[derive(Component, Default, Clone)]
@@ -85,15 +88,15 @@ pub struct ModuleScene;
 #[derive(Component, Default, Clone)]
 pub struct CycleModule;
 
-#[derive(Clone, Eq, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Module {
     pub scene: Handle<WorldAsset>,
-    pub tile: WFCTile<WFCTileTransformAxis3D>,
+    pub model: Model<Cartesian3D>,
 }
 
 impl Module {
-    pub fn new(scene: Handle<WorldAsset>, tile: WFCTile<WFCTileTransformAxis3D>) -> Self {
-        Self { scene, tile }
+    pub fn new(scene: Handle<WorldAsset>, model: Model<Cartesian3D>) -> Self {
+        Self { scene, model }
     }
 }
 
@@ -127,7 +130,7 @@ fn cycle_modules(
     }
 }
 
-fn set_wfc_input_tile<M: Send + Sync + 'static>(
+/*fn set_wfc_input_tile<M: Send + Sync + 'static>(
     q_cells: Query<(Entity, &Modules), (With<Cell<M>>, Changed<Modules>)>,
     mut commands: Commands,
 ) {
@@ -136,12 +139,12 @@ fn set_wfc_input_tile<M: Send + Sync + 'static>(
             modules
                 .0
                 .iter()
-                .map(|(id, module)| WithWFCType(id.clone(), module.tile.clone()))
+                .map(|(id, module)| WithWFCType(id.clone(), module.model.clone()))
                 .collect::<Vec<_>>()
                 .into(),
         ));
     }
-}
+}*/
 
 fn set_module_scene<M: Send + Sync + 'static>(
     mut commands: Commands,
@@ -212,7 +215,7 @@ fn update_modules_on_preview_selection<M: Send + Sync + 'static>(
             q_selected_previews
                 .iter()
                 .cloned()
-                .map(|Preview { module, scene, .. }| (module.0, Module::new(scene, module.1)))
+                .map(|Preview { model: module, scene, .. }| (module.0, Module::new(scene, module.1)))
                 .collect(),
         );
 
@@ -289,7 +292,7 @@ fn add_module_on_collapsed_wfc_tile_state(
 
                 let Some(preview) = q_previews
                     .iter()
-                    .find(|preview| &preview.module.0 == type_id)
+                    .find(|preview| &preview.model.0 == type_id)
                 else {
                     continue;
                 };
@@ -298,7 +301,7 @@ fn add_module_on_collapsed_wfc_tile_state(
                     type_id.clone(),
                     Module {
                         scene: preview.scene.clone(),
-                        tile: WFCTile::Concrete(tile.clone()),
+                        model: WFCTile::Concrete(tile.clone()),
                     },
                 )]));
 

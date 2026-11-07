@@ -1,7 +1,15 @@
-﻿use crate::post_processing::PostProcessSettings;
+﻿use crate::damage::Damage;
+use crate::game::DespawnAfter;
+use crate::post_processing::PostProcessSettings;
+use crate::projectile::{Projectile, ProjectileSpeed};
+use crate::spawn::{SpawnOriginOf, SpawnOrigins, SpawnRate, SpawnTriggered};
+use crate::weapon::{FromWeapon, Weapon, WeaponOf};
 use crate::{ControlScheme, ControlSchemeConfig, lock_cursor};
 use avian3d::prelude::{Collider, LayerMask, LockedAxes, SpatialQuery, SpatialQueryFilter};
 use bevy::camera::visibility::RenderLayers;
+use bevy::ecs::template::EntityTemplate;
+use bevy::input::common_conditions::input_pressed;
+use bevy::input::mouse::MouseMotion;
 use bevy::math::bounding::{Aabb2d, BoundingVolume};
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
@@ -18,6 +26,7 @@ pub fn plugin(app: &mut App) {
     app.add_input_context::<Player>()
         .add_observer(add_player_controls)
         .add_observer(add_player_tnua)
+        .add_observer(add_player_weapon)
         .add_observer(apply_spin_left)
         .add_observer(apply_spin_right)
         .add_observer(apply_move)
@@ -37,6 +46,14 @@ pub fn plugin(app: &mut App) {
             )
                 .chain()
                 .before(lock_cursor),
+        )
+        .add_systems(
+            Update,
+            (
+                set_player_weapon_fast.run_if(input_pressed(KeyCode::Digit1)),
+                set_player_weapon_medium.run_if(input_pressed(KeyCode::Digit2)),
+                set_player_weapon_slow.run_if(input_pressed(KeyCode::Digit3)),
+            ),
         );
 }
 
@@ -44,6 +61,11 @@ pub fn plugin(app: &mut App) {
 #[reflect(Component)]
 #[type_path = "api"]
 pub struct Player;
+
+#[derive(Component, Reflect, Default, Clone, Debug)]
+#[reflect(Component)]
+#[type_path = "api"]
+pub struct WeaponAttachmentPoint;
 
 #[derive(Component, Reflect, Default, Clone, Debug)]
 #[reflect(Component)]
@@ -61,16 +83,6 @@ pub struct Cursor;
 
 #[derive(Component, Default, Clone, Debug)]
 pub struct Target;
-
-#[derive(Component, Reflect, Default, Clone, Debug)]
-#[reflect(Component)]
-#[type_path = "api"]
-pub struct Weapon;
-
-#[derive(Component, Reflect, Default, Clone, Debug)]
-#[reflect(Component)]
-#[type_path = "api"]
-pub struct WeaponEnd;
 
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -107,10 +119,110 @@ fn cursor() -> impl Scene {
     }
 }
 
-fn add_cursor(
-    camera_pivot: On<Add, PlayerCameraPivot>,
-    mut commands: Commands,
-) {
+fn weapon_fast(owner: Entity) -> impl Scene {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+        Box::new(bsn! {
+            @Projectile {
+                @damage: {Damage {
+                    sections: 1,
+                    penetration: 20
+                }},
+                @hit_sound_path: "audio/sound_effects/rifle_hit.wav"
+            }
+            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
+        })
+    };
+
+    bsn! {
+        #Weapon
+        WeaponOf(owner)
+        WorldAssetRoot("weapon.gltf#Scene0")
+        @Weapon {
+            @spawn: projectile,
+            @fire_sound_path: "audio/sound_effects/rifle.wav"
+        }
+        ProjectileSpeed(40.)
+        SpawnRate {
+            rate: Duration::from_millis(100)
+        }
+        Children [
+            SpawnOriginOf(#Weapon)
+            Transform {
+                translation: Vec3 {
+                    z: -0.3
+                }
+            }
+        ]
+    }
+}
+
+fn weapon_medium(owner: Entity) -> impl Scene {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+        Box::new(bsn! {
+            @Projectile
+            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
+        })
+    };
+
+    bsn! {
+        #Weapon
+        WeaponOf(owner)
+        WorldAssetRoot("weapon.gltf#Scene0")
+        @Weapon {
+            @spawn: projectile
+        }
+        ProjectileSpeed(40.)
+        SpawnRate {
+            rate: Duration::from_millis(500)
+        }
+        Children [
+            SpawnOriginOf(#Weapon)
+            Transform {
+                translation: Vec3 {
+                    z: -0.3
+                }
+            }
+        ]
+    }
+}
+
+fn weapon_slow(owner: Entity) -> impl Scene {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+        Box::new(bsn! {
+            @Projectile {
+                @damage: {Damage {
+                    sections: 2,
+                    penetration: 200
+                }}
+            }
+            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
+        })
+    };
+
+    bsn! {
+        #Weapon
+        WeaponOf(owner)
+        WorldAssetRoot("weapon.gltf#Scene0")
+        @Weapon {
+            @spawn: projectile,
+            @fire_sound_path: "audio/sound_effects/tank_fire_heavy.wav"
+        }
+        ProjectileSpeed(40.)
+        SpawnRate {
+            rate: Duration::from_millis(2000)
+        }
+        Children [
+            SpawnOriginOf(#Weapon)
+            Transform {
+                translation: Vec3 {
+                    z: -0.3
+                }
+            }
+        ]
+    }
+}
+
+fn add_cursor(camera_pivot: On<Add, PlayerCameraPivot>, mut commands: Commands) {
     commands
         .entity(camera_pivot.entity)
         .with_children(|parent| {
@@ -128,6 +240,7 @@ fn add_player_tnua(
         TnuaConfig::<ControlScheme>(control_scheme_configs.add(ControlSchemeConfig {
             basis: TnuaBuiltinWalkConfig {
                 float_height: 1.5,
+                speed: 5.,
                 ..Default::default()
             },
             crouch: TnuaBuiltinCrouchConfig {
@@ -160,6 +273,91 @@ fn add_player_controls(player: On<Add, Player>, mut commands: Commands) {
             )
         )
     ]));
+}
+
+fn add_player_weapon(
+    player: On<Add, Player>,
+    mut commands: Commands,
+    children: Query<&Children>,
+    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
+) {
+    for entity in q_weapon_attachment_points.iter().filter(|entity| {
+        children
+            .iter_descendants(player.entity)
+            .any(|decendent| decendent == *entity)
+    }) {
+        commands.entity(entity).apply_scene(bsn! {
+            Children [
+                weapon_fast(player.entity)
+            ]
+        });
+    }
+}
+
+fn set_player_weapon_fast(
+    mut commands: Commands,
+    s_player: Single<Entity, With<Player>>,
+    children: Query<&Children>,
+    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
+) {
+    for entity in q_weapon_attachment_points.iter().filter(|entity| {
+        children
+            .iter_descendants(s_player.entity())
+            .any(|decendent| decendent == *entity)
+    }) {
+        commands
+            .entity(entity)
+            .despawn_children()
+            .apply_scene(bsn! {
+                Children [
+                    weapon_fast(s_player.entity())
+                ]
+            });
+    }
+}
+
+fn set_player_weapon_medium(
+    mut commands: Commands,
+    s_player: Single<Entity, With<Player>>,
+    children: Query<&Children>,
+    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
+) {
+    for entity in q_weapon_attachment_points.iter().filter(|entity| {
+        children
+            .iter_descendants(s_player.entity())
+            .any(|decendent| decendent == *entity)
+    }) {
+        commands
+            .entity(entity)
+            .despawn_children()
+            .apply_scene(bsn! {
+                Children [
+                    weapon_medium(s_player.entity())
+                ]
+            });
+    }
+}
+
+fn set_player_weapon_slow(
+    mut commands: Commands,
+    s_player: Single<Entity, With<Player>>,
+    children: Query<&Children>,
+    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
+) {
+    for entity in q_weapon_attachment_points.iter().filter(|entity| {
+        children
+            .iter_descendants(s_player.entity())
+            .any(|decendent| decendent == *entity)
+    }) {
+        commands
+            .entity(entity)
+            .despawn_children()
+            .apply_scene(bsn! {
+                Children [
+                    weapon_slow(s_player.entity())
+                ]
+            });
+    }
 }
 
 fn apply_spin_left(
@@ -254,19 +452,24 @@ fn set_cursor_position(
     s_window: Single<&Window>,
     s_camera: Single<(&Camera, &GlobalTransform), With<PlayerCamera>>,
     s_camera_pivot: Single<&GlobalTransform, With<PlayerCameraPivot>>,
-    mut s_cursor: Single<(&mut Transform, &GlobalTransform), With<Cursor>>,
+    s_cursor: Single<(&mut Transform, &GlobalTransform), With<Cursor>>,
+    mut mouse_motion: MessageReader<MouseMotion>,
     spatial_query: SpatialQuery,
 ) {
     let (mut transform, global_transform) = s_cursor.into_inner();
-    let cursor_viewport_position = s_window.cursor_position().unwrap_or(s_window.size() / 2.);
-    let cursor_movement_direction = (cursor_viewport_position - s_window.size() / 2.).normalize();
+    let mut cursor_movement_direction = Vec2::ZERO;
+
+    for mouse_motion in mouse_motion.read() {
+        cursor_movement_direction += mouse_motion.delta;
+    }
+
     let current_cursor_viewport_position = s_camera
         .0
         .world_to_viewport(s_camera.1, global_transform.translation())
         .unwrap_or(s_window.size() / 2.);
 
     let next_cursor_viewport_position =
-        current_cursor_viewport_position + cursor_movement_direction * 500. * time.delta_secs();
+        current_cursor_viewport_position + cursor_movement_direction * 10. * time.delta_secs();
 
     let Ok(ray) = s_camera
         .0
@@ -342,25 +545,54 @@ fn player_look_at_cursor(
 }
 
 fn weapon_look_at_target(
-    s_player: Single<&GlobalTransform, With<Player>>,
-    mut s_weapon: Single<(&mut Transform, &GlobalTransform), With<Weapon>>,
+    s_player: Single<(Entity, &GlobalTransform), With<Player>>,
+    mut q_weapons: Query<(&mut Transform, &GlobalTransform, &WeaponOf)>,
     s_target: Single<&GlobalTransform, With<Target>>,
 ) {
-    let (axis, angle) = s_player.rotation().to_axis_angle();
-    let distance = (s_target.translation() - s_weapon.1.translation()).rotate_axis(axis, -angle);
-    let direction = Dir3::new(distance).unwrap_or(Dir3::X);
-    let new_transform = s_weapon.0.looking_to(direction, Dir3::Y);
-    *s_weapon.0 = new_transform;
+    let (axis, angle) = s_player.1.rotation().to_axis_angle();
+
+    for (mut transform, global_transform) in
+        q_weapons
+            .iter_mut()
+            .flat_map(|(transform, global_transform, weapon_of)| {
+                (weapon_of.0 == s_player.0).then_some((transform, global_transform))
+            })
+    {
+        let distance =
+            (s_target.translation() - global_transform.translation()).rotate_axis(axis, -angle);
+        let direction = Dir3::new(distance).unwrap_or(Dir3::X);
+        let new_transform = transform.looking_to(direction, Dir3::Y);
+        *transform = new_transform;
+    }
 }
 
 fn apply_shoot(
     _: On<Fire<Shoot>>,
+    mut commands: Commands,
     mut gizmos: Gizmos,
-    s_weapon_end: Single<&GlobalTransform, With<WeaponEnd>>,
+    s_player: Single<Entity, With<Player>>,
+    q_weapons: Query<(Entity, &SpawnOrigins, &WeaponOf)>,
+    q_spawn_origins: Query<&GlobalTransform, With<SpawnOriginOf>>,
 ) {
-    gizmos.ray(
-        s_weapon_end.translation(),
-        s_weapon_end.forward() * 100.,
-        Color::BLACK,
-    )
+    for (weapon, transforms) in q_weapons
+        .iter()
+        .flat_map(|(entity, spawn_origins, weapon_of)| {
+            (weapon_of.0 == s_player.entity()).then_some((
+                entity,
+                spawn_origins
+                    .iter()
+                    .flat_map(|entity| q_spawn_origins.get(entity)),
+            ))
+        })
+    {
+        for transform in transforms {
+            gizmos.ray(
+                transform.translation(),
+                transform.forward() * 100.,
+                Color::BLACK,
+            )
+        }
+
+        commands.trigger(SpawnTriggered::<FromWeapon>::new(weapon));
+    }
 }

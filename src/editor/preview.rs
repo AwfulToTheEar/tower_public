@@ -5,6 +5,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{
     Extent3d, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
+use bevy_ghx_proc_gen::bevy_ghx_grid::ghx_grid::cartesian::coordinates::Cartesian3D;
+use bevy_ghx_proc_gen::proc_gen::generator::model::Model;
+use bevy_ghx_proc_gen::proc_gen::generator::socket::{SocketsCartesian3D};
 use bevy_inspector_egui::bevy_egui::{EguiTextureHandle, EguiUserTextures};
 use wfc::prelude::{WFCTile, WFCTileTransformAxis3D, WithWFCType};
 use crate::EditorTileType;
@@ -14,11 +17,11 @@ pub fn plugin(app: &mut App) {
         .add_observer(shrink_preview_to_cell);
 }
 
-#[derive(Component, FromTemplate, Clone)]
+#[derive(Component, Clone)]
 pub struct Preview {
     pub image: Handle<Image>,
     pub scene: Handle<WorldAsset>,
-    pub module: WithWFCType<EditorTileType, WFCTile<WFCTileTransformAxis3D>>,
+    pub model: Model<Cartesian3D>,
 }
 
 #[derive(Component, Reflect)]
@@ -76,11 +79,9 @@ fn spawn_previews(
         return;
     };
     
-    for (index, (type_id, (path, tile))) in collections.iter().enumerate() {
+    for (index, (path, model)) in collections.iter().enumerate() {
         let image_handle = images.add(image.clone());
         egui_user_textures.add_image(EguiTextureHandle::Strong(image_handle.clone()));
-
-        let module = WithWFCType(type_id.clone(), tile.clone());
 
         let Some(handle) = editor_handles.handles.get(&FullPath(path.clone())) else {
             continue;
@@ -90,14 +91,15 @@ fn spawn_previews(
         let camera_transform =
             Transform::from_translation(Vec3::new(0., 2., -2.)).looking_at(Vec3::ZERO, Vec3::Y);
 
+        let preview = Preview {
+            image: image_handle.clone(),
+            scene: handle.clone(),
+            model: model.clone()
+        };
+
         commands
             .spawn_scene(bsn! {
                 Name("Preview")
-                Preview {
-                    image: {image_handle.clone()},
-                    scene: {handle.clone()},
-                    module: {module}
-                }
                 Transform
                 Visibility
                 Children [
@@ -115,6 +117,7 @@ fn spawn_previews(
                     template_value(layer.clone())
                 ]
             })
+            .insert(preview)
             .with_children(|parent| {
                 parent.spawn((
                     Camera3d::default(),

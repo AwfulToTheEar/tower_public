@@ -9,7 +9,7 @@ path = "src/editor/bin.rs"
 required-features = ["dev_native"]
 
 [dependencies]
-bevy = { version = "0.19", features = ["bevy_feathers", "bevy_settings"] }
+bevy = { version = "0.19", features = ["bevy_feathers", "bevy_settings", "audio", "wav"] }
 avian3d = "0.7.0"
 bevy_common_assets = { version = "0.17.0", features = ["ron"] }
 bevy_asset_loader = { version = "0.27.0", features = ["standard_dynamic_assets"] }
@@ -24,6 +24,7 @@ glob = "0.3.4"
 rand = "^0.10"
 enum-iterator = "2.3.0"
 polymorphic_enum = { path = "crates/polymorphic_enum" }
+bevy_ghx_proc_gen = { path = "crates/ghx_proc_gen/bevy_ghx_proc_gen", features = ["serde"]}
 # Set max log levels. This helps avoid unwanted low-severity log spam, which can affect performance.
 log = { version = "0.4", features = [
     "max_level_debug",

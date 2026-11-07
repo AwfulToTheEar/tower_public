@@ -1,52 +1,64 @@
 ({
-    "rooms": {
-        RoomR: (
+    "rooms": [
+        (
             "rooms/room_r.gltf#Scene0",
-            Concrete(WFCConcreteTile({
-                X: WFCTileTransform (
-                    mirrored: false,
-                    rotation: Deg0
+            (
+                name: "Room R",
+                index: 0,
+                template: (
+                    sockets: SocketsCartesian3D::Mono((
+                        socket_index: 0,
+                        rot: Deg0
+                    )),
+                    weight: 1.0,
+                    allowed_rotations: []
                 )
-            }))
+            )
         ),
-        RoomRL: (
+        (
             "rooms/room_r_l.gltf#Scene0",
-            Possible(Concrete([
-                WFCConcreteTile({
-                    X: WFCTileTransform (
-                        mirrored: false,
-                        rotation: Deg0
-                    )
-                }),
-                WFCConcreteTile({
-                    Y: WFCTileTransform (
-                        mirrored: true,
-                        rotation: Deg0
-                    )
-                })
-            ]))
+            (
+                name: "Room RL",
+                index: 1,
+                template: (
+                    sockets: SocketsCartesian3D::Mono((
+                        socket_index: 1,
+                        rot: Deg0
+                    )),
+                    weight: 1.0,
+                    allowed_rotations: []
+                )
+            )
         ),
-        RoomRLB: (
+        (
             "rooms/room_r_l_b.gltf#Scene0",
-            Concrete(WFCConcreteTile({
-                X: WFCTileTransform (
-                    mirrored: false,
-                    rotation: Deg0
-                ),
-                Y: WFCTileTransform (
-                    mirrored: false,
-                    rotation: Deg90
+            (
+                name: "Room RLB",
+                index: 2,
+                template: (
+                    sockets: SocketsCartesian3D::Mono((
+                        socket_index: 2,
+                        rot: Deg0
+                    )),
+                    weight: 1.0,
+                    allowed_rotations: []
                 )
-            }))
+            )
         ),
-        RoomRLBF: (
+        (
             "rooms/room_r_l_b_f.gltf#Scene0",
-            Possible(Settings({
-                X: WFCPossibleTileTransform (
-                 mirrorable: true,
-                 rotations: [Deg0, Deg180]
+            (
+                name: "Room RLBF",
+                index: 3,
+                template: (
+                    sockets: SocketsCartesian3D::Mono((
+                        socket_index: 3,
+                        rot: Deg0
+                    )),
+                    weight: 1.0,
+                    allowed_rotations: []
                 )
-            }))
+            )
         )
-    }
+    ]
 })

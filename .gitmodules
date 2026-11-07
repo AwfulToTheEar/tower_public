@@ -2,6 +2,13 @@
 	path = crates/wfc
 	url = https://github.com/AwfulToTheEar/bevy_wfc.git
 
+[submodule "ghx_proc_gen"]
+    path = crates/ghx_proc_gen
+    url = https://github.com/Henauxg/ghx_proc_gen.git
+
 [submodule "better_polymorphic_enum"]
 	path = crates/polymorphic_enum
 	url = https://github.com/AwfulToTheEar/better_polymorphic_enum.git
+[submodule "crates/ghx_grid"]
+	path = crates/ghx_grid
+	url = https://github.com/Henauxg/ghx_grid.git

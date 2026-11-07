@@ -191,7 +191,7 @@ pub fn setup_module_settings(
                 ControlMode::Select => q_selected_select_previews.iter().collect::<Vec<_>>(),
             };
 
-            for (entity, Preview { module, .. }) in selected_previews {
+            for (entity, Preview { model: module, .. }) in selected_previews {
                 ui.label(format!("{:?}", module.0.clone()));
                 ui.horizontal(|ui| {
                     ui.disable();

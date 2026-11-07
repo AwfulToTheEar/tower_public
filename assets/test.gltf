@@ -1,6 +1,6 @@
 {
 	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.2.39",
+		"generator":"Khronos glTF Blender I/O v5.2.41",
 		"version":"2.0"
 	},
 	"extensionsUsed":[
@@ -20,7 +20,7 @@
 					],
 					"intensity":54351.41306588226,
 					"type":"point",
-					"name":"Point.001"
+					"name":"Point.002"
 				}
 			]
 		}
@@ -53,6 +53,21 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
+					},
+					{
+						"api::Health":{
+							"current":2,
+							"sections":2
+						}
+					},
+					{
+						"api::HudDummy":{}
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
+					},
+					{
+						"api::Armor":[100, 200, 100]
 					}
 				]
 			},
@@ -295,7 +310,7 @@
 	],
 	"cameras":[
 		{
-			"name":"Camera.001",
+			"name":"Camera.002",
 			"perspective":{
 				"aspectRatio":1.7777777777777777,
 				"yfov":0.7696185925605304,

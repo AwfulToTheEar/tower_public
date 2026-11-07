@@ -8,3 +8,6 @@ pub fn plugin(app: &mut App) {
 #[reflect(Component, Default)]
 #[type_path = "api"]
 pub struct Door;
+
+#[derive(Component, Default, Clone)]
+pub struct Map;

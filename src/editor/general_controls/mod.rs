@@ -458,7 +458,7 @@ fn on_select_cell<M: Send + Sync + 'static>(
                 q_previews
                     .iter()
                     .cloned()
-                    .map(|Preview { module, scene, .. }| (module.0, Module::new(scene, module.1)))
+                    .map(|Preview { model: module, scene, .. }| (module.0, Module::new(scene, module.1)))
                     .collect(),
             );
 

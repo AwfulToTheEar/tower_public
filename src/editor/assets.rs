@@ -1,4 +1,5 @@
-﻿use crate::ui::InputFilePath;
+﻿use std::collections::HashSet;
+use crate::ui::InputFilePath;
 use bevy::asset::AssetPath;
 use bevy::dev_tools::states::log_transitions;
 use bevy::log::tracing_subscriber::util::SubscriberInitExt;
@@ -8,6 +9,9 @@ use bevy_asset_loader::prelude::*;
 use bevy_common_assets::ron::RonAssetPlugin;
 use glob::glob;
 use std::path::{Path, PathBuf};
+use bevy_ghx_proc_gen::proc_gen::generator::model::Model;
+use bevy_ghx_proc_gen::proc_gen::generator::socket::SocketsCartesian3D;
+use bevy_ghx_proc_gen::proc_gen::ghx_grid::cartesian::coordinates::Cartesian3D;
 use wfc::prelude::{WFCInput, WFCTile, WFCTileTransformAxis3D, WFCTileType, WithWFCType};
 use crate::EditorTileType;
 
@@ -84,7 +88,7 @@ pub struct SelectedCollection(pub Option<CollectionId>);
 
 #[derive(serde::Deserialize, Asset, TypePath, Deref, DerefMut)]
 pub struct ModuleMetadataCollections(
-    pub HashMap<CollectionId, HashMap<EditorTileType, (MetadataAssetPath, WFCTile<WFCTileTransformAxis3D>)>>,
+    pub HashMap<CollectionId, Vec<(MetadataAssetPath, Model<Cartesian3D>)>>,
 );
 
 #[derive(AssetCollection, Resource)]
@@ -234,7 +238,7 @@ fn handle_collection_selected(
         .get(path)
         .ok_or("")?
         .iter()
-        .map(|(_, (p, _))|  p.clone())
+        .map(|(p, _)|  p.clone())
         .collect::<Vec<_>>();
 
     dynamic_assets.register_asset("collection", Box::new(StandardDynamicAsset::Files {paths}));

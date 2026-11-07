@@ -89,6 +89,7 @@ fn setup_wfc_options(
     >,
 ) {
     ui.horizontal(|ui| {
+
         let res = ui.button("Generate");
 
         if res.clicked() {

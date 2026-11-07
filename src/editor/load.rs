@@ -52,9 +52,9 @@ fn load_input(
                 let mut modules = HashMap::default();
                 for ((type_id, tile)) in tileset.iter() {
                     let Some(module) = q_previews.iter().find_map(|preview| {
-                        (preview.module.0 == *type_id).then(|| Module {
+                        (preview.model.0 == *type_id).then(|| Module {
                             scene: preview.scene.clone(),
-                            tile: tile.clone(),
+                            model: tile.clone(),
                         })
                     }) else {
                         continue;

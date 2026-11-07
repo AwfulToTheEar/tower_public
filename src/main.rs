@@ -1,15 +1,22 @@
-#![feature(const_destruct)]
-
+mod audio;
+mod damage;
 #[cfg(feature = "dev")]
 mod dev_tools;
 mod map;
 mod player;
 mod post_processing;
+mod projectile;
+mod spawn;
+mod weapon;
+mod unit;
+mod game;
+mod death;
+mod hud;
 
 use avian3d::PhysicsPlugins;
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_just_pressed;
-use bevy::window::CursorOptions;
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy::{prelude::*, world_serialization::WorldInstanceReady};
 use bevy_asset_loader::prelude::*;
 use bevy_enhanced_input::EnhancedInputPlugin;
@@ -18,6 +25,7 @@ use bevy_tnua::builtins::{TnuaBuiltinCrouch, TnuaBuiltinWalk};
 use bevy_tnua::prelude::*;
 use bevy_tnua_avian3d::prelude::*;
 use bevy_tweening::TweeningPlugin;
+use crate::map::Map;
 
 fn main() {
     App::new()
@@ -34,10 +42,20 @@ fn main() {
             player::plugin,
             post_processing::plugin,
             map::plugin,
+            audio::plugin,
+            damage::plugin,
+            game::plugin,
+            projectile::plugin,
+            spawn::plugin,
+            unit::plugin,
+            weapon::plugin,
+            death::plugin,
+            hud::plugin,
             #[cfg(feature = "dev")]
             dev_tools::plugin,
         ))
         .init_resource::<Animations>()
+        .init_state::<Pause>()
         .init_state::<MouseLocked>()
         .init_state::<RoomLoaded>()
         .add_loading_state(
@@ -47,17 +65,36 @@ fn main() {
         )
         .add_observer(run_animation)
         .add_systems(Startup, (startup.spawn(), load_animations))
-        .add_systems(OnEnter(MouseLocked(true)), hide_cursor)
-        .add_systems(OnEnter(MouseLocked(false)), show_cursor)
+        .add_systems(OnEnter(MouseLocked(true)), lock_cursor)
+        .add_systems(OnEnter(MouseLocked(false)), unlock_cursor)
         .add_systems(
             Update,
-            (
-                toggle_mouse_locked.run_if(input_just_pressed(KeyCode::Escape)),
-                lock_cursor.run_if(in_state(MouseLocked(true))),
-            ),
-        )
+            (toggle_mouse_locked.run_if(input_just_pressed(KeyCode::Escape)),),
+        ) // Order new `AppSystems` variants by adding them here:
+        .configure_sets(Update, (AppSystems::TickTimers, AppSystems::Update).chain())
+        // Set up the `Pause` state.
+        .configure_sets(Update, PausableSystems.run_if(in_state(Pause(false))))
         .run();
 }
+
+/// High-level groupings of systems for the app in the `Update` schedule.
+/// When adding a new variant, make sure to order it in the `configure_sets`
+/// call above.
+#[derive(SystemSet, Debug, Clone, Copy, Eq, PartialEq, Hash, PartialOrd, Ord)]
+enum AppSystems {
+    /// Tick timers.
+    TickTimers,
+    /// Do everything else (consider splitting this into further variants).
+    Update,
+}
+
+/// Whether or not the game is paused.
+#[derive(States, Copy, Clone, Eq, PartialEq, Hash, Debug, Default)]
+struct Pause(pub bool);
+
+/// A system set for systems that shouldn't run while the game is paused.
+#[derive(SystemSet, Copy, Clone, Eq, PartialEq, Hash, Debug)]
+struct PausableSystems;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, States)]
 struct MouseLocked(pub bool);
@@ -99,21 +136,19 @@ fn toggle_mouse_locked(
     next_mouse_locked.set(MouseLocked(!mouse_locked.0));
 }
 
-fn hide_cursor(mut s_cursor: Single<&mut CursorOptions>) {
-    s_cursor.visible = false;
+fn lock_cursor(mut s_primary_cursor_options: Single<&mut CursorOptions, With<PrimaryWindow>>) {
+    s_primary_cursor_options.grab_mode = CursorGrabMode::Locked;
+    s_primary_cursor_options.visible = false;
 }
 
-fn show_cursor(mut s_cursor: Single<&mut CursorOptions>) {
-    s_cursor.visible = true;
-}
-
-pub fn lock_cursor(mut s_window: Single<&mut Window>) {
-    let cursor_pos = Some(s_window.size() / 2.);
-    s_window.set_cursor_position(cursor_pos);
+fn unlock_cursor(mut s_primary_cursor_options: Single<&mut CursorOptions, With<PrimaryWindow>>) {
+    s_primary_cursor_options.grab_mode = CursorGrabMode::None;
+    s_primary_cursor_options.visible = true;
 }
 
 fn startup() -> impl SceneList {
     bsn_list! {
+        Map
         WorldAssetRoot("test.gltf#Scene0"),
         WorldAssetRoot("player.gltf#Scene0")
         Transform {
