@@ -20,7 +20,7 @@
 					],
 					"intensity":54351.41306588226,
 					"type":"point",
-					"name":"Point.002"
+					"name":"Point.004"
 				}
 			]
 		}
@@ -67,7 +67,13 @@
 						"avian3d::collision::collider::CollidingEntities":[]
 					},
 					{
-						"api::Armor":[100, 200, 100]
+						"api::Armor":[]
+					},
+					{
+						"api::Obstacle":{}
+					},
+					{
+						"api::Unkillable":{}
 					}
 				]
 			},
@@ -316,7 +322,7 @@
 	],
 	"cameras":[
 		{
-			"name":"Camera.002",
+			"name":"Camera.004",
 			"perspective":{
 				"aspectRatio":1.7777777777777777,
 				"yfov":0.7696185925605304,
@@ -342,6 +348,13 @@
 			]
 		},
 		{
+			"extras":{
+				"skein":[
+					{
+						"api::Ground":{}
+					}
+				]
+			},
 			"name":"Anvil.Plane",
 			"primitives":[
 				{

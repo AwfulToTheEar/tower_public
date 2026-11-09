@@ -1,19 +1,24 @@
 mod audio;
 mod damage;
+mod death;
 #[cfg(feature = "dev")]
 mod dev_tools;
+mod enemy;
+mod game;
+mod hud;
 mod map;
+mod navigation;
 mod player;
 mod post_processing;
 mod projectile;
 mod spawn;
-mod weapon;
 mod unit;
-mod game;
-mod death;
-mod hud;
+mod weapon;
 
+use crate::map::Map;
+use crate::navigation::{Obstacle, on_world_instance_ready_build_navmesh};
 use avian3d::PhysicsPlugins;
+use avian3d::prelude::Collider;
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
@@ -25,7 +30,8 @@ use bevy_tnua::builtins::{TnuaBuiltinCrouch, TnuaBuiltinWalk};
 use bevy_tnua::prelude::*;
 use bevy_tnua_avian3d::prelude::*;
 use bevy_tweening::TweeningPlugin;
-use crate::map::Map;
+use vleue_navigator::VleueNavigatorPlugin;
+use vleue_navigator::prelude::*;
 
 fn main() {
     App::new()
@@ -37,6 +43,8 @@ fn main() {
             TnuaAvian3dPlugin::new(FixedUpdate),
             TweeningPlugin,
             SkeinPlugin::default(),
+            VleueNavigatorPlugin,
+            NavmeshUpdaterPlugin::<Collider, Obstacle>::default(),
         ))
         .add_plugins((
             player::plugin,
@@ -51,6 +59,8 @@ fn main() {
             weapon::plugin,
             death::plugin,
             hud::plugin,
+            navigation::plugin,
+            enemy::plugin,
             #[cfg(feature = "dev")]
             dev_tools::plugin,
         ))
@@ -149,10 +159,27 @@ fn unlock_cursor(mut s_primary_cursor_options: Single<&mut CursorOptions, With<P
 fn startup() -> impl SceneList {
     bsn_list! {
         Map
-        WorldAssetRoot("test.gltf#Scene0"),
+        WorldAssetRoot("test.gltf#Scene0")
+        on(on_world_instance_ready_build_navmesh)
+        --
         WorldAssetRoot("player.gltf#Scene0")
         Transform {
-            translation: Vec3::new(1., 2., 2.)
+            translation: Vec3::new(1., 0.1, 2.)
+        }
+        --
+        WorldAssetRoot("enemy.gltf#Scene0")
+        Transform {
+            translation: Vec3::new(-5., 0.1, -5.)
+        }
+        --
+        WorldAssetRoot("enemy.gltf#Scene0")
+        Transform {
+            translation: Vec3::new(-3., 0.1, -5.)
+        }
+        --
+        WorldAssetRoot("enemy.gltf#Scene0")
+        Transform {
+            translation: Vec3::new(-5., 0.1, -3.)
         }
     }
 }

@@ -110,7 +110,7 @@ pub fn hud_armor_section(resistance: u32) -> impl Scene {
 fn update_health_and_armor(
     mut commands: Commands,
     q_hud_health: Query<(Entity, &HudHealth)>,
-    q_units: Query<(&Health, &Armor)>,
+    q_units: Query<(&Health, &Armor), Or<(Changed<Health>, Changed<Armor>)>>,
 ) {
     for (hud_entity, health, armor) in
         q_hud_health
