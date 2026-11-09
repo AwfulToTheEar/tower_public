@@ -6,8 +6,9 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
+use std::hash::Hash;
 use vleue_navigator::prelude::{ManagedNavMesh, NavMeshSettings, NavMeshUpdateMode};
 use vleue_navigator::{NavMesh, NavMeshDebug, Triangulation};
 
@@ -83,49 +84,98 @@ fn create_obstacle_bound_points(
         return;
     };
 
-    let mut polygons: Vec<[usize; 3]> = Vec::new();
+    let mut triangles: Vec<[usize; 3]> = Vec::new();
     let mut index = 0;
     while index < indices.len() {
-        polygons.push([indices[index], indices[index + 1], indices[index + 2]]);
+        triangles.push([indices[index], indices[index + 1], indices[index + 2]]);
         index += 3;
     }
 
-    for polygon in polygons {
-        for index in 0..3 {
-            let vert = Vec3::from(verts[polygon[index]]);
+    for triangle in triangles.iter() {
+        /*for (a, b) in (0..3).zip((0..3).map(|i| (i + 1) % 3)) {
+            let vert_a = Vec3::from(verts[triangle[a]]);
+            let vert_b = Vec3::from(verts[triangle[b]]);
+            let normal = (vert_a - vert_b).normalize().xz().perp();
+            let normal = Vec3::new(normal.x, 0.0, normal.y);
+
+            gizmos.line(
+                (vert_a + vert_b) / 2.,
+                (vert_a + vert_b) / 2. + normal,
+                palettes::tailwind::GREEN_500,
+            );
+
+            let Some(normals) = normal_map.get_mut(&triangle[a]) else {
+                normal_map.insert(triangle[a], vec![normal]);
+                continue;
+            };
+
+            normals.push(normal);
+        }*/
+
+        /*for index in 0..3 {
+            let vert = Vec3::from(verts[triangle[index]]);
             let other = (0..3)
-                .filter(|&i| i != index)
-                .map(|i| Vec3::from(verts[polygon[i]]))
+                .skip(index)
+                .map(|i| Vec3::from(verts[triangle[i]]))
                 .reduce(|acc, vert| acc + vert)
                 .unwrap()
                 / 2.;
 
             let normal = (vert - other).normalize();
 
-            let Some(normals) = normal_map.get_mut(&polygon[index]) else {
-                normal_map.insert(polygon[index], vec![normal]);
+            let Some(normals) = normal_map.get_mut(&triangle[index]) else {
+                normal_map.insert(triangle[index], vec![normal]);
                 continue;
             };
 
             normals.push(normal);
-        }
+        }*/
     }
 
-    let normals = normal_map.into_iter().map(|(index, normals)| (index, normals.iter().sum::<Vec3>() / normals.len() as f32)).collect::<HashMap<_, _>>();
+    let normals = normal_map
+        .into_iter()
+        .map(|(index, normals)| (index, normals.iter().sum::<Vec3>() / normals.len() as f32))
+        .collect::<HashMap<_, _>>();
 
-    for index in 0..verts.len() {
-        let next = (index + 1) % verts.len();
-        let vert = Vec3::from(*verts.get(index).unwrap());
-        let next_vert = Vec3::from(*verts.get(next).unwrap());
-        let normal = normals.get(&index).unwrap();
-        let next_normal = normals.get(&next).unwrap();
+    let mut edges = triangles
+        .iter()
+        .fold(HashMap::new(), |mut acc, triangle| {
+            for edge in triangle
+                .iter()
+                .cloned()
+                .zip((0..3).map(|i| triangle[(i + 1) % 3]))
+            {
+                let edge_exists = acc.keys().any(|other_edge: &(usize, usize)| {
+                    edge.0 == other_edge.0 && edge.1 == other_edge.1
+                });
+                acc.insert(edge, !edge_exists);
+            }
+            return acc;
+        })
+        .into_iter()
+        .flat_map(|(edge, outer_edge)| outer_edge.then_some(edge))
+        .collect::<HashMap<_, _>>();
 
-        let line_normal = (next_normal + normal) / 2.;
+    for (a, b) in edges.iter() {
+        let vert_a = Vec3::from(*verts.get(*a).unwrap());
+        //let normal = normals.get(a).unwrap();
+        let vert_b = Vec3::from(*verts.get(*b).unwrap());
+        //let next_normal = normals.get(b).unwrap();
+        //let avg_normal = (next_normal + normal) / 2.;
+
+        let normal = (vert_a - vert_b).normalize().xz().perp();
+        let normal = Vec3::new(normal.x, 0.0, normal.y);
+
+        gizmos.line(
+            (vert_a + vert_b) / 2.,
+            (vert_a + vert_b) / 2. + normal,
+            palettes::tailwind::GREEN_500,
+        );
 
         for divisor in 0..5 {
-            let point = (vert * divisor as f32 + next_vert * (5 - divisor) as f32) / 5.;
+            let point = (vert_a * divisor as f32 + vert_b * (5 - divisor) as f32) / 5.;
 
-            gizmos.circle(point, 0.1, palettes::tailwind::RED_500);
+            gizmos.circle(point - normal, 0.1, palettes::tailwind::RED_500);
         }
     }
 }
