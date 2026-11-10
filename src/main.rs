@@ -174,12 +174,12 @@ fn startup() -> impl SceneList {
         --
         WorldAssetRoot("enemy.gltf#Scene0")
         Transform {
-            translation: Vec3::new(-3., 0.1, -5.)
+            translation: Vec3::new(-20., 0.1, -5.)
         }
         --
         WorldAssetRoot("enemy.gltf#Scene0")
         Transform {
-            translation: Vec3::new(-5., 0.1, -3.)
+            translation: Vec3::new(-10., 0.1, -13.)
         }
     }
 }

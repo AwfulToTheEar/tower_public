@@ -6,6 +6,6 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((
         EguiPlugin::default(),
         WorldInspectorPlugin::new(),
-        PhysicsDebugPlugin,
+        //PhysicsDebugPlugin,
     ));
 }

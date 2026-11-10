@@ -1,6 +1,6 @@
 ﻿use crate::map::Ground;
 use crate::player::{Cursor, Player};
-use avian3d::prelude::{LinearVelocity, RigidBody};
+use avian3d::prelude::{LinearVelocity, RigidBody, SpatialQuery, SpatialQueryFilter};
 use bevy::color::palettes;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
@@ -9,16 +9,22 @@ use bevy_enhanced_input::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::hash::Hash;
+use std::ops::Deref;
 use vleue_navigator::prelude::{ManagedNavMesh, NavMeshSettings, NavMeshUpdateMode};
 use vleue_navigator::{NavMesh, NavMeshDebug, Triangulation};
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(add_player_navigation_controls)
+    app.init_resource::<Test>()
+        .add_observer(add_player_navigation_controls)
         .add_observer(get_path)
         .add_systems(
             Update,
             (
-                create_obstacle_bound_points,
+                (
+                    create_obstacle_bound_points,
+                    check_obstacle_bound_points_in_player_view,
+                )
+                    .chain(),
                 calculate_path_towards,
                 display_navigator_path,
                 move_along_path,
@@ -36,13 +42,52 @@ struct GetPath;
 pub struct Obstacle;
 
 #[derive(Component, Default, Clone)]
-struct Path {
+pub struct Occluded;
+
+#[derive(Component, Default, Clone)]
+pub struct ObstacleBoundPoint;
+
+#[derive(Component, Default, Clone)]
+pub struct Path {
     current: Vec3,
     next: Vec<Vec3>,
 }
 
 #[derive(Component, FromTemplate)]
 pub struct MoveTowards(pub Entity);
+
+#[derive(Resource)]
+struct Test {
+    mesh: Handle<Mesh>,
+    default: Handle<StandardMaterial>,
+    valid: Handle<StandardMaterial>,
+    invalid: Handle<StandardMaterial>,
+}
+
+impl FromWorld for Test {
+    fn from_world(world: &mut World) -> Self {
+        let mut meshes = world.get_resource_mut::<Assets<Mesh>>().unwrap();
+        let mesh = meshes.add(Mesh::from(Sphere::new(0.1)));
+        let mut standard_materials = world
+            .get_resource_mut::<Assets<StandardMaterial>>()
+            .unwrap();
+        let default_mat = standard_materials.add(StandardMaterial::default());
+        let valid = standard_materials.add(StandardMaterial {
+            base_color: palettes::tailwind::GREEN_500.into(),
+            ..default()
+        });
+        let invalid = standard_materials.add(StandardMaterial {
+            base_color: palettes::tailwind::RED_500.into(),
+            ..default()
+        });
+        Self {
+            mesh,
+            default: default_mat,
+            valid,
+            invalid,
+        }
+    }
+}
 
 fn add_player_navigation_controls(player: On<Add<Player>>, mut commands: Commands) {
     let action_of = ActionOf::<Player>::new({ player.entity });
@@ -56,22 +101,29 @@ fn add_player_navigation_controls(player: On<Add<Player>>, mut commands: Command
 }
 
 fn create_obstacle_bound_points(
+    mut commands: Commands,
     navmeshes: Res<Assets<NavMesh>>,
+    test: Res<Test>,
     s_navmesh: Single<&ManagedNavMesh>,
+    q_obstacle_bound_points: Query<Entity, With<ObstacleBoundPoint>>,
     mut asset_events: MessageReader<AssetEvent<NavMesh>>,
     mut gizmos: Gizmos,
 ) {
-    /*if !asset_events.read().any(|event| {
+    if !asset_events.read().any(|event| {
         matches!(event, AssetEvent::Added { .. }) || matches!(event, AssetEvent::Modified { .. })
     }) {
         return;
-    }*/
+    }
+
+    for entity in q_obstacle_bound_points.iter() {
+        commands.entity(entity).despawn();
+    }
 
     let navmesh = navmeshes.get(s_navmesh.id()).unwrap();
 
     let mut mesh = navmesh.to_mesh();
 
-    let mut normal_map: HashMap<usize, Vec<Vec3>> = HashMap::new();
+    mesh.compute_normals();
 
     let Some(indices) = mesh.indices() else {
         return;
@@ -84,6 +136,11 @@ fn create_obstacle_bound_points(
         return;
     };
 
+    let Some(VertexAttributeValues::Float32x3(normals)) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL)
+    else {
+        return;
+    };
+
     let mut triangles: Vec<[usize; 3]> = Vec::new();
     let mut index = 0;
     while index < indices.len() {
@@ -91,53 +148,7 @@ fn create_obstacle_bound_points(
         index += 3;
     }
 
-    for triangle in triangles.iter() {
-        /*for (a, b) in (0..3).zip((0..3).map(|i| (i + 1) % 3)) {
-            let vert_a = Vec3::from(verts[triangle[a]]);
-            let vert_b = Vec3::from(verts[triangle[b]]);
-            let normal = (vert_a - vert_b).normalize().xz().perp();
-            let normal = Vec3::new(normal.x, 0.0, normal.y);
-
-            gizmos.line(
-                (vert_a + vert_b) / 2.,
-                (vert_a + vert_b) / 2. + normal,
-                palettes::tailwind::GREEN_500,
-            );
-
-            let Some(normals) = normal_map.get_mut(&triangle[a]) else {
-                normal_map.insert(triangle[a], vec![normal]);
-                continue;
-            };
-
-            normals.push(normal);
-        }*/
-
-        /*for index in 0..3 {
-            let vert = Vec3::from(verts[triangle[index]]);
-            let other = (0..3)
-                .skip(index)
-                .map(|i| Vec3::from(verts[triangle[i]]))
-                .reduce(|acc, vert| acc + vert)
-                .unwrap()
-                / 2.;
-
-            let normal = (vert - other).normalize();
-
-            let Some(normals) = normal_map.get_mut(&triangle[index]) else {
-                normal_map.insert(triangle[index], vec![normal]);
-                continue;
-            };
-
-            normals.push(normal);
-        }*/
-    }
-
-    let normals = normal_map
-        .into_iter()
-        .map(|(index, normals)| (index, normals.iter().sum::<Vec3>() / normals.len() as f32))
-        .collect::<HashMap<_, _>>();
-
-    let mut edges = triangles
+    for (a, b) in triangles
         .iter()
         .fold(HashMap::new(), |mut acc, triangle| {
             for edge in triangle
@@ -147,36 +158,90 @@ fn create_obstacle_bound_points(
             {
                 let edge_exists = acc.keys().any(|other_edge: &(usize, usize)| {
                     edge.0 == other_edge.0 && edge.1 == other_edge.1
+                        || edge.0 == other_edge.1 && edge.1 == other_edge.0
                 });
-                acc.insert(edge, !edge_exists);
+
+                if edge.0 > edge.1 {
+                    acc.insert((edge.1, edge.0), (!edge_exists, edge));
+                    continue;
+                }
+
+                acc.insert(edge, (!edge_exists, edge));
             }
             return acc;
         })
-        .into_iter()
-        .flat_map(|(edge, outer_edge)| outer_edge.then_some(edge))
-        .collect::<HashMap<_, _>>();
-
-    for (a, b) in edges.iter() {
+        .iter()
+        .flat_map(|(_, (outer_edge, edge))| outer_edge.then_some(edge))
+    {
         let vert_a = Vec3::from(*verts.get(*a).unwrap());
-        //let normal = normals.get(a).unwrap();
+        let normal_a = Vec3::from(*normals.get(*a).unwrap());
         let vert_b = Vec3::from(*verts.get(*b).unwrap());
-        //let next_normal = normals.get(b).unwrap();
-        //let avg_normal = (next_normal + normal) / 2.;
+        let normal_b = Vec3::from(*normals.get(*a).unwrap());
+        let avg_normal = (normal_a + normal_b) / 2.;
 
-        let normal = (vert_a - vert_b).normalize().xz().perp();
-        let normal = Vec3::new(normal.x, 0.0, normal.y);
+        let edge_normal = (vert_a - vert_b)
+            .normalize()
+            .rotate_axis(avg_normal, FRAC_PI_2);
 
         gizmos.line(
             (vert_a + vert_b) / 2.,
-            (vert_a + vert_b) / 2. + normal,
+            (vert_a + vert_b) / 2. + edge_normal,
             palettes::tailwind::GREEN_500,
         );
 
-        for divisor in 0..5 {
-            let point = (vert_a * divisor as f32 + vert_b * (5 - divisor) as f32) / 5.;
+        let distance = vert_a.distance(vert_b);
+        let points = (distance / 0.5).floor() as i32;
 
-            gizmos.circle(point - normal, 0.1, palettes::tailwind::RED_500);
+        for divisor in 0..=points {
+            let point =
+                (vert_a * divisor as f32 + vert_b * (points - divisor) as f32) / points as f32;
+
+            commands.spawn_scene(bsn! {
+                ObstacleBoundPoint
+                Transform::from_translation(point - edge_normal)
+                Mesh3d({test.mesh.clone()})
+                MeshMaterial3d<StandardMaterial>({test.default.clone()})
+            });
         }
+    }
+}
+
+fn check_obstacle_bound_points_in_player_view(
+    mut commands: Commands,
+    test: Res<Test>,
+    s_player: Single<&GlobalTransform, (With<Player>, Changed<Transform>)>,
+    q_obstacles: Query<Entity, With<Obstacle>>,
+    mut q_obstacle_bound_points: Query<
+        (
+            Entity,
+            &mut MeshMaterial3d<StandardMaterial>,
+            &GlobalTransform,
+        ),
+        With<ObstacleBoundPoint>,
+    >,
+    spatial_query: SpatialQuery,
+) {
+    for (entity, mut material, transform) in q_obstacle_bound_points.iter_mut() {
+        let start = (transform.translation() + Vec3::Y);
+        let Ok(dir) = Dir3::new(s_player.translation() - (transform.translation() + Vec3::Y))
+        else {
+            continue;
+        };
+
+        let Some(res) =
+            spatial_query.cast_ray(start, dir, 100., false, &SpatialQueryFilter::default())
+        else {
+            continue;
+        };
+
+        if q_obstacles.contains(res.entity) {
+            commands.entity(entity).insert(Occluded);
+            material.0 = test.valid.clone();
+            continue;
+        }
+
+        commands.entity(entity).remove::<Occluded>();
+        material.0 = test.invalid.clone();
     }
 }
 
@@ -318,10 +383,7 @@ pub fn on_world_instance_ready_build_navmesh(
 ) {
     info!("Building navmesh");
 
-    let navmesh =
-        vleue_navigator::NavMesh::from_bevy_mesh(meshes.get(s_ground.1.0.id()).unwrap()).unwrap();
-
-    let debug = NavMeshDebug(palettes::tailwind::RED_400.into());
+    let navmesh = NavMesh::from_bevy_mesh(meshes.get(s_ground.1.0.id()).unwrap()).unwrap();
 
     commands.entity(s_ground.0).apply_scene(bsn! {
         Children [
@@ -335,7 +397,6 @@ pub fn on_world_instance_ready_build_navmesh(
             }
             Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2))
             NavMeshUpdateMode::Direct
-            debug
         ]
     });
 }
