@@ -11,7 +11,6 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::prelude::*;
-use oktree::prelude::{Aabb, Octree, TUVec3};
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::FRAC_PI_2;
 use std::ops::Deref;
@@ -187,7 +186,7 @@ fn create_obstacle_bound_points(
 
                 acc.insert(edge, (!edge_exists, edge));
             }
-            return acc;
+            acc
         })
         .iter()
         .flat_map(|(_, (outer_edge, edge))| outer_edge.then_some(edge))
@@ -269,7 +268,7 @@ fn check_obstacle_bound_points_in_player_view(
         .iter_mut()
         .filter(|(entity, _, _)| elements.contains(entity))
     {
-        let start = (transform.translation() + Vec3::Y);
+        let start = transform.translation() + Vec3::Y;
         let Ok(dir) = Dir3::new(s_player.translation() - (transform.translation() + Vec3::Y))
         else {
             continue;

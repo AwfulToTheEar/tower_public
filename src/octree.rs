@@ -87,7 +87,7 @@ fn add_or_update_tree_elements(
         let aabb = TUVec3::<u32>::new(pos.x, pos.y, pos.z).unit_aabb();
 
         if let Some(id) = element.id {
-            tree.data.remove(id);
+            let _ = tree.data.remove(id);
         };
 
         let Ok(id) = tree.data.insert(OctreeElement::<u32> { entity, aabb }) else {
@@ -106,7 +106,7 @@ fn remove_tree_elements(
         .iter()
         .flat_map(|element| element.id)
     {
-        tree.data.remove(id);
+        let _ = tree.data.remove(id);
     }
 }
 

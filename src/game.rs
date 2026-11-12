@@ -48,7 +48,7 @@ fn despawn_on_collision(
     q_despawn_on_collision: Query<(Entity, &CollidingEntities), With<DespawnOnCollision>>,
 ) {
     for (entity, colliding_entities) in q_despawn_on_collision.iter() {
-        if colliding_entities.0.len() == 0 {
+        if colliding_entities.0.is_empty() {
             continue;
         }
 

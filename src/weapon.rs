@@ -1,18 +1,13 @@
 use crate::audio::sound_effect;
-use crate::game::DespawnAfter;
 use crate::map::Map;
 use crate::projectile::{FireSound, ProjectileSpeed};
 use crate::spawn::{
-    AddSpawnerOrigin, InitialSpawnCooldownStarted, SpawnAfter, SpawnAttachedTo, SpawnOriginOf,
+    AddSpawnerOrigin, InitialSpawnCooldownStarted, SpawnAttachedTo, SpawnOriginOf,
     SpawnOrigins, SpawnRate, SpawnScene, SpawnSceneOrigin, SpawnTriggered, SpawnUtils, SpawnedBy,
     Spawner,
 };
-use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::LinearVelocity;
-use bevy::ecs::template::{EntityTemplate, TemplateContext};
 use bevy::prelude::*;
-use std::f32::consts::PI;
-use std::time::Duration;
 
 pub fn plugin(app: &mut App) {
     app.add_observer(on_from_weapon_spawn_triggered);
@@ -98,7 +93,7 @@ fn on_from_weapon_spawn_triggered(
     mut commands: Commands,
 ) {
     let Ok((
-        weapon_of,
+        _weapon_of,
         option_spawn_origins,
         option_spawn_rate,
         spawn_attached_to,
@@ -175,7 +170,7 @@ fn on_spawn_weapon_scene(
         SpawnAttachedTo::Source => event.entity,
     };
 
-    let function = spawner.function.clone();
+    let function = spawner.function;
     let event = event.clone();
 
     commands.queue(move |world: &mut World| {

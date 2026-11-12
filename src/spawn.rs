@@ -1,9 +1,5 @@
-use crate::audio::sound_effect;
 use crate::map::Map;
-use crate::projectile::{FireSound, ProjectileSpeed};
-use crate::weapon::FromWeapon;
 use crate::{AppSystems, PausableSystems};
-use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 use std::f32::consts::PI;
 use std::marker::PhantomData;
@@ -255,7 +251,7 @@ fn on_spawn_generic_scene(
         SpawnAttachedTo::Source => event.entity,
     };
 
-    let function = spawner.function.clone();
+    let function = spawner.function;
     let event = event.clone();
 
     commands.queue(move |world: &mut World| {
@@ -301,7 +297,7 @@ impl SpawnUtils {
                 q_spawn_origins
                     .get(entity)
                     .map(|(transform, global_transform)| {
-                        (transform.clone(), global_transform.clone())
+                        (*transform, *global_transform)
                     })
                     .unwrap_or((
                         Transform::default(),

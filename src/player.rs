@@ -5,13 +5,11 @@ use crate::projectile::{Projectile, ProjectileSpeed};
 use crate::spawn::{SpawnOriginOf, SpawnOrigins, SpawnRate, SpawnTriggered};
 use crate::weapon::{FromWeapon, Weapon, WeaponOf};
 use crate::{ControlScheme, ControlSchemeConfig, lock_cursor};
-use avian3d::prelude::{Collider, CollisionLayers, LayerMask, LockedAxes, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::{Collider, CollisionLayers, LockedAxes, SpatialQuery, SpatialQueryFilter};
 use bevy::camera::visibility::RenderLayers;
-use bevy::ecs::template::EntityTemplate;
 use bevy::input::common_conditions::input_pressed;
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
-use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::prelude::*;
 use bevy_tnua::builtins::{TnuaBuiltinCrouchConfig, TnuaBuiltinWalkConfig};
 use bevy_tnua::prelude::*;
@@ -120,7 +118,7 @@ fn cursor() -> impl Scene {
 }
 
 fn weapon_fast(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
         Box::new(bsn! {
             @Projectile {
                 @damage: {Damage {
@@ -157,7 +155,7 @@ fn weapon_fast(owner: Entity) -> impl Scene {
 }
 
 fn weapon_medium(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
         Box::new(bsn! {
             @Projectile
             DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
@@ -187,7 +185,7 @@ fn weapon_medium(owner: Entity) -> impl Scene {
 }
 
 fn weapon_slow(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |weapon, world| {
+    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
         Box::new(bsn! {
             @Projectile {
                 @damage: {Damage {

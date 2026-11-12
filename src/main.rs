@@ -23,7 +23,7 @@ use avian3d::prelude::Collider;
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_just_pressed;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
-use bevy::{prelude::*, world_serialization::WorldInstanceReady};
+use bevy::prelude::*;
 use bevy_asset_loader::prelude::*;
 use bevy_enhanced_input::EnhancedInputPlugin;
 use bevy_skein::SkeinPlugin;

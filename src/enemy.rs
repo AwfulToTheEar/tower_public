@@ -3,7 +3,6 @@ use crate::navigation::{MoveTowards, ObstacleBoundPoint, Occluded, Path};
 use crate::player::Player;
 use avian3d::prelude::LockedAxes;
 use bevy::prelude::*;
-use enum_iterator::Sequence;
 use crate::octree::Tree;
 
 pub fn plugin(app: &mut App) {
@@ -78,7 +77,7 @@ fn enemy_move_towards_closest_occluded_obstacle_bound_point(
             .collect::<Vec<_>>();
 
         bound_points_by_distance
-            .sort_by(|(_, distance), (_, other_distance)| distance.total_cmp(&other_distance));
+            .sort_by(|(_, distance), (_, other_distance)| distance.total_cmp(other_distance));
 
         let Some((point_entity, _)) = bound_points_by_distance.first() else {
             continue;
