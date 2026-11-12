@@ -6,6 +6,8 @@ use avian3d::{
 };
 use bevy::prelude::*;
 use std::f32::consts::PI;
+use avian3d::prelude::CollidingEntities;
+
 pub fn plugin(_app: &mut App) {}
 
 #[derive(Component, Reflect, FromTemplate)]
@@ -77,6 +79,7 @@ impl Projectile {
                 HurtBoxOf(#Projectile)
                 @{despawn_on_collision}
                 DespawnLink(#Projectile)
+                CollidingEntities
                 Collider::cuboid(props.size.x, props.size.y, props.size.z)
                 Transform
                 --

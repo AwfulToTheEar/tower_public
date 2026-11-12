@@ -4,7 +4,9 @@ use crate::spawn::SpawnedBy;
 use crate::unit::{Armor, Died, Health};
 use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::CollidingEntities;
+use bevy::ecs::relationship::RelationshipSourceCollection;
 use bevy::prelude::*;
+use std::collections::HashSet;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
@@ -31,25 +33,25 @@ pub struct HurtBoxOf(pub Entity);
 
 pub fn check_hit(
     mut commands: Commands,
-    mut q_hit_boxes: Query<
-        (Entity, &CollidingEntities, &mut Health, Option<&mut Armor>),
-        Changed<CollidingEntities>,
-    >,
-    q_source: Query<(&Damage, Option<&SpawnedBy>, Option<&HitSound>)>,
-    q_hurt_boxes: Query<&HurtBoxOf>,
+    mut q_hit_boxes: Query<(Entity, &mut Health, Option<&mut Armor>)>,
+    q_source: Query<(Entity, &Damage, Option<&SpawnedBy>, Option<&HitSound>)>,
+    q_hurt_boxes: Query<(&CollidingEntities, &HurtBoxOf), Changed<CollidingEntities>>,
 ) {
-    for (entity, colliding_entities, mut health, mut option_armor) in q_hit_boxes.iter_mut() {
-        for colliding_entity in colliding_entities.0.iter() {
-            let Ok(hurt_box_of) = q_hurt_boxes.get(*colliding_entity) else {
-                continue;
-            };
+    for (source, damage, option_shooter, option_hit_sound) in q_source.iter() {
+        let colliding_hurt_boxes = q_hurt_boxes
+            .iter()
+            .flat_map(|(colliding_entities, hurt_box_of)| {
+                (hurt_box_of.0 == source).then_some(colliding_entities.0.iter())
+            })
+            .flatten()
+            .collect::<HashSet<_>>();
 
-            let Ok((damage, option_shooter, option_hit_sound)) = q_source.get(hurt_box_of.0) else {
-                continue;
-            };
-
+        for (hitbox, mut health, mut option_armor) in q_hit_boxes
+            .iter_mut()
+            .filter(|(entity, ..)| colliding_hurt_boxes.contains(entity))
+        {
             if let Some(shooter) = option_shooter
-                && shooter.0 == entity
+                && shooter.0 == hitbox
             {
                 continue;
             }
@@ -85,7 +87,7 @@ pub fn check_hit(
 
             if sections >= health.current {
                 health.current = 0;
-                commands.trigger(Died(entity));
+                commands.trigger(Died(hitbox));
                 continue;
             }
 

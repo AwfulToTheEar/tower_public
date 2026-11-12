@@ -20,7 +20,7 @@
 					],
 					"intensity":683,
 					"type":"directional",
-					"name":"Sun.003"
+					"name":"Sun.004"
 				}
 			]
 		}
@@ -66,9 +66,6 @@
 					},
 					{
 						"api::HudDummy":{}
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					},
 					{
 						"api::Armor":[]
@@ -117,9 +114,6 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -159,9 +153,6 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -201,9 +192,6 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -243,9 +231,6 @@
 					},
 					{
 						"api::Obstacle":{}
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -410,9 +395,6 @@
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
 					},
 					{
-						"avian3d::collision::collider::CollidingEntities":[]
-					},
-					{
 						"avian3d::collision::collider::layers::CollisionLayers":{
 							"filters":1,
 							"memberships":9
@@ -467,9 +449,6 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
-					},
-					{
-						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -495,7 +474,7 @@
 	],
 	"cameras":[
 		{
-			"name":"Camera.003",
+			"name":"Camera.004",
 			"perspective":{
 				"aspectRatio":1.7777777777777777,
 				"yfov":0.7696185925605304,

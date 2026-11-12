@@ -3,15 +3,15 @@ use avian3d::prelude::{CollidingEntities, PhysicsLayer};
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(despawn_link)
-        .add_systems(
-            Update,
-            (
-                (despawn_after_done, despawn_on_collision, despawn_next_tick).in_set(AppSystems::Update),
-                tick_despawn_after.in_set(AppSystems::TickTimers),
-            )
-                .in_set(PausableSystems),
-        );
+    app.add_observer(despawn_link).add_systems(
+        Update,
+        (
+            (despawn_after_done, despawn_on_collision, despawn_next_tick)
+                .in_set(AppSystems::Update),
+            tick_despawn_after.in_set(AppSystems::TickTimers),
+        )
+            .in_set(PausableSystems),
+    );
 }
 
 #[derive(PhysicsLayer, Default)]
@@ -45,15 +45,14 @@ pub struct DespawnLink(pub Entity);
 
 fn despawn_on_collision(
     mut commands: Commands,
-    q_collidables: Query<&CollidingEntities>,
-    q_despawn_on_collision: Query<Entity, With<DespawnOnCollision>>,
+    q_despawn_on_collision: Query<(Entity, &CollidingEntities), With<DespawnOnCollision>>,
 ) {
-    for colliding_entities in q_collidables.iter() {
-        for entity in q_despawn_on_collision.iter() {
-            if colliding_entities.0.contains(&entity) {
-                commands.entity(entity).despawn();
-            }
+    for (entity, colliding_entities) in q_despawn_on_collision.iter() {
+        if colliding_entities.0.len() == 0 {
+            continue;
         }
+
+        commands.entity(entity).despawn();
     }
 }
 
