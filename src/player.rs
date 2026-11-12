@@ -1,11 +1,11 @@
 ﻿use crate::damage::Damage;
-use crate::game::DespawnAfter;
+use crate::game::{DespawnAfter, GameLayer};
 use crate::post_processing::PostProcessSettings;
 use crate::projectile::{Projectile, ProjectileSpeed};
 use crate::spawn::{SpawnOriginOf, SpawnOrigins, SpawnRate, SpawnTriggered};
 use crate::weapon::{FromWeapon, Weapon, WeaponOf};
 use crate::{ControlScheme, ControlSchemeConfig, lock_cursor};
-use avian3d::prelude::{Collider, LayerMask, LockedAxes, SpatialQuery, SpatialQueryFilter};
+use avian3d::prelude::{Collider, CollisionLayers, LayerMask, LockedAxes, SpatialQuery, SpatialQueryFilter};
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::template::EntityTemplate;
 use bevy::input::common_conditions::input_pressed;
@@ -58,6 +58,7 @@ pub fn plugin(app: &mut App) {
 
 #[derive(Component, Reflect, Default, Clone, Debug)]
 #[reflect(Component)]
+#[require(CollisionLayers::new([GameLayer::Default, GameLayer::Player], GameLayer::Default))]
 #[type_path = "api"]
 pub struct Player;
 
@@ -486,7 +487,7 @@ fn set_cursor_position(
         ray.direction,
         100.,
         false,
-        &SpatialQueryFilter::from_mask(LayerMask(2)),
+        &SpatialQueryFilter::from_mask(GameLayer::Ground),
     ) {
         global_translation = ray.origin + ray.direction * res.distance;
     } else {

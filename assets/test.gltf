@@ -1,6 +1,6 @@
 {
 	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.2.41",
+		"generator":"Khronos glTF Blender I/O v5.3.43",
 		"version":"2.0"
 	},
 	"extensionsUsed":[
@@ -20,7 +20,7 @@
 					],
 					"intensity":683,
 					"type":"directional",
-					"name":"Sun.001"
+					"name":"Sun.003"
 				}
 			]
 		}
@@ -117,6 +117,9 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -156,6 +159,9 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -195,6 +201,9 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -234,6 +243,9 @@
 					},
 					{
 						"api::Obstacle":{}
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -398,18 +410,21 @@
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
 					},
 					{
+						"avian3d::collision::collider::CollidingEntities":[]
+					},
+					{
 						"avian3d::collision::collider::layers::CollisionLayers":{
 							"filters":1,
-							"memberships":3
+							"memberships":9
 						}
 					}
 				]
 			},
 			"name":"Collider.001",
 			"translation":[
-				10,
+				50,
 				0,
-				-10
+				25
 			]
 		},
 		{
@@ -419,9 +434,9 @@
 			"mesh":5,
 			"name":"Floor",
 			"translation":[
-				-10,
+				-50,
 				0,
-				10
+				-40
 			]
 		},
 		{
@@ -452,6 +467,9 @@
 					},
 					{
 						"avian3d::dynamics::rigid_body::RigidBody":"Static"
+					},
+					{
+						"avian3d::collision::collider::CollidingEntities":[]
 					}
 				]
 			},
@@ -788,14 +806,14 @@
 			"componentType":5126,
 			"count":4,
 			"max":[
-				60,
+				100,
 				0,
-				0
+				50
 			],
 			"min":[
-				-40,
 				0,
-				-50
+				0,
+				0
 			],
 			"type":"VEC3"
 		},

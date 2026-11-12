@@ -14,6 +14,7 @@ mod projectile;
 mod spawn;
 mod unit;
 mod weapon;
+mod octree;
 
 use crate::map::Map;
 use crate::navigation::{Obstacle, on_world_instance_ready_build_navmesh};
@@ -61,6 +62,7 @@ fn main() {
             hud::plugin,
             navigation::plugin,
             enemy::plugin,
+            octree::plugin,
             #[cfg(feature = "dev")]
             dev_tools::plugin,
         ))
@@ -164,7 +166,7 @@ fn startup() -> impl SceneList {
         --
         WorldAssetRoot("player.gltf#Scene0")
         Transform {
-            translation: Vec3::new(1., 0.1, 2.)
+            translation: Vec3::new(1., 1., 2.)
         }
         --
         WorldAssetRoot("enemy.gltf#Scene0")

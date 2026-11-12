@@ -1,16 +1,26 @@
 ﻿use crate::{AppSystems, PausableSystems};
-use avian3d::prelude::CollidingEntities;
+use avian3d::prelude::{CollidingEntities, PhysicsLayer};
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(on_despawn_link).add_systems(
-        Update,
-        (
-            (despawn_after_done, despawn_on_collision).in_set(AppSystems::Update),
-            tick_despawn_after.in_set(AppSystems::TickTimers),
-        )
-            .in_set(PausableSystems),
-    );
+    app.add_observer(despawn_link)
+        .add_systems(
+            Update,
+            (
+                (despawn_after_done, despawn_on_collision, despawn_next_tick).in_set(AppSystems::Update),
+                tick_despawn_after.in_set(AppSystems::TickTimers),
+            )
+                .in_set(PausableSystems),
+        );
+}
+
+#[derive(PhysicsLayer, Default)]
+pub enum GameLayer {
+    #[default]
+    Default, // Layer 0 - the default layer that objects are assigned to
+    Player,
+    Obstacles,
+    Ground,
 }
 
 #[derive(Component, Clone)]
@@ -25,6 +35,9 @@ impl Default for DespawnAfter {
 #[derive(Component, Reflect, Default, Clone)]
 #[reflect(Component)]
 pub struct DespawnOnCollision;
+
+#[derive(Component, Default, Clone)]
+pub struct DespawnNextTick;
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
@@ -60,7 +73,7 @@ fn tick_despawn_after(mut q_despawn_after: Query<&mut DespawnAfter>, time: Res<T
     }
 }
 
-fn on_despawn_link(
+fn despawn_link(
     link: On<Despawn<DespawnLink>>,
     mut commands: Commands,
     q_despawn_links: Query<&DespawnLink>,
@@ -68,4 +81,13 @@ fn on_despawn_link(
     let link_target = q_despawn_links.get(link.entity).unwrap();
 
     commands.entity(link_target.0).try_despawn();
+}
+
+pub fn despawn_next_tick(
+    mut commands: Commands,
+    q_despawn_next_ticks: Query<Entity, With<DespawnNextTick>>,
+) {
+    for entity in q_despawn_next_ticks.iter() {
+        commands.entity(entity).despawn();
+    }
 }
