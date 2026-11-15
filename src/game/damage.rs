@@ -1,16 +1,17 @@
 use crate::audio::sound_effect;
-use crate::projectile::HitSound;
-use crate::spawn::SpawnedBy;
-use crate::unit::{Armor, Died, Health};
+use crate::game::projectile::HitSound;
+use crate::game::spawn::SpawnedBy;
+use crate::game::unit::{Armor, Died, Health};
 use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::CollidingEntities;
 use bevy::prelude::*;
 use std::collections::HashSet;
+use crate::game::GameplaySystems;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        check_hit.in_set(AppSystems::Update).in_set(PausableSystems),
+        check_hit.in_set(AppSystems::Update).in_set(PausableSystems).in_set(GameplaySystems),
     );
 }
 

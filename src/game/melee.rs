@@ -1,53 +1,47 @@
-use crate::audio::sound_effect;
-use crate::map::Map;
-use crate::projectile::{FireSound, ProjectileSpeed};
-use crate::spawn::{
-    AddSpawnerOrigin, InitialSpawnCooldownStarted, SpawnAttachedTo, SpawnOriginOf,
-    SpawnOrigins, SpawnRate, SpawnScene, SpawnSceneOrigin, SpawnTriggered, SpawnUtils, SpawnedBy,
-    Spawner,
+﻿use crate::audio::sound_effect;
+use crate::game::map::Map;
+use crate::game::projectile::FireSound;
+use crate::game::spawn::{
+    AddSpawnerOrigin, InitialSpawnCooldownStarted, SpawnAttachedTo, SpawnOriginOf, SpawnOrigins,
+    SpawnRate, SpawnScene, SpawnSceneOrigin, SpawnTriggered, SpawnUtils, SpawnedBy, Spawner,
 };
-use avian3d::prelude::LinearVelocity;
 use bevy::prelude::*;
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(on_from_weapon_spawn_triggered);
-    app.add_observer(on_spawn_weapon_scene);
-    app.add_spawner_origin::<FromWeapon>();
+    app.add_observer(on_from_melee_spawn_triggered)
+        .add_observer(on_spawn_melee_scene)
+        .add_spawner_origin::<FromMelee>();
 }
 
 #[derive(Component, Reflect, FromTemplate)]
-#[relationship_target(relationship = WeaponOf)]
+#[relationship_target(relationship = MeleeOf)]
 #[reflect(Component)]
-pub struct Weapons(Vec<Entity>);
+pub struct Melees(Vec<Entity>);
 
 #[derive(Component, Reflect, FromTemplate)]
-#[relationship(relationship_target = Weapons)]
+#[relationship(relationship_target = Melees)]
 #[reflect(Component)]
-pub struct WeaponOf(pub Entity);
+pub struct MeleeOf(pub Entity);
 
 #[derive(Default, Clone)]
-pub struct FromWeapon {
-    pub velocity: Option<Vec3>,
-}
+pub struct FromMelee;
 
-impl SpawnSceneOrigin for FromWeapon {}
+impl SpawnSceneOrigin for FromMelee {}
 
 #[derive(SceneComponent, Reflect, Default, Clone)]
-#[scene(WeaponProps)]
+#[scene(MeleeProps)]
 #[reflect(Component)]
-pub struct Weapon;
+pub struct Melee;
 
-pub struct WeaponProps {
+pub struct MeleeProps {
     pub fire_sound_path: String,
-    pub spawn_attached_to: SpawnAttachedTo,
     pub spawn: fn(Entity, &mut World) -> Box<dyn Scene>,
 }
 
-impl Default for WeaponProps {
+impl Default for MeleeProps {
     fn default() -> Self {
         Self {
             fire_sound_path: "audio/sound_effects/tank_fire.wav".to_string(),
-            spawn_attached_to: SpawnAttachedTo::Map,
             spawn: |_, _| {
                 Box::new(bsn! {
                     Name("Spawned Thing")
@@ -59,13 +53,13 @@ impl Default for WeaponProps {
     }
 }
 
-impl Weapon {
-    fn scene(props: WeaponProps) -> impl Scene {
+impl Melee {
+    fn scene(props: MeleeProps) -> impl Scene {
         bsn! {
             #Weapon
-            @Spawner::<FromWeapon> {
+            @Spawner::<FromMelee> {
                 function: {props.spawn},
-                @attached_to: {props.spawn_attached_to}
+                @attached_to: {SpawnAttachedTo::Source}
             }
             FireSound({props.fire_sound_path})
             Visibility::Inherited
@@ -74,33 +68,29 @@ impl Weapon {
     }
 }
 
-fn on_from_weapon_spawn_triggered(
-    event: On<SpawnTriggered<FromWeapon>>,
-    mut q_weapons: Query<
+fn on_from_melee_spawn_triggered(
+    event: On<SpawnTriggered<FromMelee>>,
+    mut q_melees: Query<
         (
-            &WeaponOf,
             Option<&SpawnOrigins>,
             Option<&mut SpawnRate>,
             &SpawnAttachedTo,
             Has<InitialSpawnCooldownStarted>,
-            Option<&ProjectileSpeed>,
             Option<&FireSound>,
         ),
-        With<Weapon>,
+        With<Melee>,
     >,
     q_spawn_origins: Query<(&Transform, &GlobalTransform), With<SpawnOriginOf>>,
     transform_helper: TransformHelper,
     mut commands: Commands,
 ) {
     let Ok((
-        _weapon_of,
         option_spawn_origins,
         option_spawn_rate,
         spawn_attached_to,
         has_initial_spawn_cooldown_started,
-        option_projectile_speed,
         option_fire_sound,
-    )) = q_weapons.get_mut(event.entity)
+    )) = q_melees.get_mut(event.entity)
     else {
         return;
     };
@@ -134,14 +124,11 @@ fn on_from_weapon_spawn_triggered(
     );
 
     for origin in origins {
-        commands.trigger(SpawnScene::<FromWeapon> {
+        commands.trigger(SpawnScene {
             entity: event.entity,
             attached_to: spawn_attached_to.clone(),
             transform: SpawnUtils::get_transform(spawn_attached_to, origin),
-            data: FromWeapon {
-                velocity: option_projectile_speed
-                    .map(|x| SpawnUtils::get_velocity(spawn_attached_to, x.0, origin)),
-            },
+            data: FromMelee,
         });
     }
 
@@ -150,20 +137,15 @@ fn on_from_weapon_spawn_triggered(
     }
 }
 
-fn on_spawn_weapon_scene(
-    event: On<SpawnScene<FromWeapon>>,
+fn on_spawn_melee_scene(
+    event: On<SpawnScene<FromMelee>>,
     mut commands: Commands,
-    spawners: Query<&Spawner<FromWeapon>>,
+    spawners: Query<&Spawner<FromMelee>>,
     map: Single<Entity, With<Map>>,
 ) {
     let Ok(spawner) = spawners.get(event.entity) else {
         return;
     };
-
-    let linear_velocity = event
-        .data
-        .velocity
-        .map(|velocity| bsn! {LinearVelocity(velocity)});
 
     let entity = match event.attached_to {
         SpawnAttachedTo::Map => map.entity(),
@@ -181,7 +163,6 @@ fn on_spawn_weapon_scene(
                 ChildOf(entity)
                 event.transform
                 @{scene}
-                @{linear_velocity}
             })
             .expect("could not spawn scene");
     });

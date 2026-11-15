@@ -1,4 +1,7 @@
-﻿use bevy::prelude::*;
+﻿use avian3d::prelude::PhysicsDebugPlugin;
+use crate::screens::Screen;
+use bevy::dev_tools::states::log_transitions;
+use bevy::prelude::*;
 use bevy_inspector_egui::{bevy_egui::EguiPlugin, quick::WorldInspectorPlugin};
 
 pub fn plugin(app: &mut App) {
@@ -6,5 +9,6 @@ pub fn plugin(app: &mut App) {
         EguiPlugin::default(),
         WorldInspectorPlugin::new(),
         //PhysicsDebugPlugin,
-    ));
+    ))
+    .add_systems(Update, log_transitions::<Screen>);
 }

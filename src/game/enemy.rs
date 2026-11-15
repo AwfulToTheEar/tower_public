@@ -1,14 +1,16 @@
 ﻿use std::collections::HashSet;
-use crate::navigation::{MoveTowards, ObstacleBoundPoint, Occluded, Path};
-use crate::player::Player;
+use crate::game::navigation::{MoveTowards, ObstacleBoundPoint, Occluded, Path};
+use crate::game::player::Player;
 use avian3d::prelude::LockedAxes;
 use bevy::prelude::*;
-use crate::octree::Tree;
+use crate::game::GameplaySystems;
+use crate::game::octree::Tree;
+use crate::PausableSystems;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        enemy_move_towards_closest_occluded_obstacle_bound_point.run_if(resource_exists::<Tree>),
+        enemy_move_towards_closest_occluded_obstacle_bound_point.in_set(GameplaySystems).in_set(PausableSystems),
     );
 }
 
@@ -30,20 +32,20 @@ fn enemy_move_towards_player(
 
 fn enemy_move_towards_closest_occluded_obstacle_bound_point(
     mut commands: Commands,
-    tree: Res<Tree>,
+    s_tree: Single<(&GlobalTransform, &Tree)>,
     _: Single<(), (Changed<Transform>, With<Player>)>,
     mut q_enemys: Query<(Entity, &GlobalTransform, Option<&mut MoveTowards>), With<Enemy>>,
     q_obstacle_bound_points: Query<
         (Entity, &GlobalTransform),
         (With<ObstacleBoundPoint>, With<Occluded>),
     >,
-    q_transforms: Query<&GlobalTransform>
 ) {
+    let (tree_transform, tree) = s_tree.into_inner();
+
     for (entity, transform, option_move_towards) in q_enemys.iter_mut() {
         let sphere = BoundingSphere::new(
             (transform.translation()
-                - q_transforms.get(tree.root)
-                .unwrap()
+                - tree_transform
                 .translation())
                 * tree.detail() as f32,
             20. * tree.detail() as f32,

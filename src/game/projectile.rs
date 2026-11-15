@@ -1,4 +1,4 @@
-use crate::damage::{Damage, HurtBoxOf};
+use crate::game::damage::{Damage, HurtBoxOf};
 use crate::game::{DespawnLink, DespawnOnCollision};
 use avian3d::{
     collision::collider::Collider,
@@ -41,10 +41,11 @@ pub struct ProjectileAsset(pub Handle<Image>);
 pub struct Projectile;
 
 pub struct ProjectileProps {
+    pub rigid_body: RigidBody,
     pub world_asset_path: String,
     pub hit_sound_path: String,
     pub despawn_on_collision: bool,
-    pub damage: Damage,
+    pub damage: Option<Damage>,
     pub size: Vec3,
     pub velocity: Vec3,
 }
@@ -52,13 +53,14 @@ pub struct ProjectileProps {
 impl Default for ProjectileProps {
     fn default() -> Self {
         Self {
+            rigid_body: RigidBody::Kinematic,
             world_asset_path: "projectile.gltf#Scene0".to_string(),
             hit_sound_path: "audio/sound_effects/projectile_hit.wav".to_string(),
             despawn_on_collision: true,
-            damage: Damage {
+            damage: Some(Damage {
                 sections: 1,
                 penetration: 100,
-            },
+            }),
             size: Vec3::new(0.1, 0.2, 0.1),
             velocity: Vec3::ZERO,
         }
@@ -68,16 +70,17 @@ impl Default for ProjectileProps {
 impl Projectile {
     fn scene(props: ProjectileProps) -> impl Scene {
         let despawn_on_collision = props.despawn_on_collision.then_some(bsn! {DespawnOnCollision});
+        let damage = props.damage.map(|component| bsn! {component});
         bsn! {
             #Projectile
-            props.damage
-            RigidBody::Kinematic
+            @damage
+            props.rigid_body
             LinearVelocity({props.velocity})
             Visibility::Inherited
             HitSound({props.hit_sound_path})
             Children [
                 HurtBoxOf(#Projectile)
-                @{despawn_on_collision}
+                @despawn_on_collision
                 DespawnLink(#Projectile)
                 CollidingEntities
                 Collider::cuboid(props.size.x, props.size.y, props.size.z)

@@ -1,17 +1,22 @@
-﻿use crate::damage::Damage;
-use crate::game::{DespawnAfter, GameLayer};
-use crate::post_processing::PostProcessSettings;
-use crate::projectile::{Projectile, ProjectileSpeed};
-use crate::spawn::{SpawnOriginOf, SpawnOrigins, SpawnRate, SpawnTriggered};
-use crate::weapon::{FromWeapon, Weapon, WeaponOf};
-use crate::{ControlScheme, ControlSchemeConfig, lock_cursor};
+﻿use crate::game::damage::Damage;
+use crate::game::melee::{FromMelee, Melees};
+use crate::game::post_processing::PostProcessSettings;
+use crate::game::projectile::{Projectile, ProjectileSpeed};
+use crate::game::spawn::{SpawnOriginOf, SpawnOrigins, SpawnRate, SpawnTriggered};
+use crate::game::weapon::{FromWeapon, Weapon, WeaponOf, Weapons};
+use crate::game::{
+    ControlScheme, ControlSchemeConfig, DespawnAfter, GameLayer, GameplaySystems, lock_cursor,
+};
+use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::{Collider, CollisionLayers, LockedAxes, SpatialQuery, SpatialQueryFilter};
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_pressed;
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
-use bevy_tnua::builtins::{TnuaBuiltinCrouchConfig, TnuaBuiltinWalkConfig};
+use bevy_tnua::builtins::{
+    TnuaBuiltinCrouchConfig, TnuaBuiltinDash, TnuaBuiltinDashConfig, TnuaBuiltinWalkConfig,
+};
 use bevy_tnua::prelude::*;
 use bevy_tnua_avian3d::prelude::*;
 use bevy_tweening::lens::TransformRotateAxisLens;
@@ -23,34 +28,32 @@ pub fn plugin(app: &mut App) {
     app.add_input_context::<Player>()
         .add_observer(add_player_controls)
         .add_observer(add_player_tnua)
-        .add_observer(add_player_weapon)
         .add_observer(apply_spin_left)
         .add_observer(apply_spin_right)
         .add_observer(apply_move)
+        .add_observer(apply_dash)
         .add_observer(apply_shoot)
+        .add_observer(apply_melee)
         .add_observer(stop_move)
         .add_observer(add_cursor)
         .add_systems(
             Update,
             (
-                camera_follow_player,
-                set_cursor_position,
                 (
-                    player_look_at_cursor,
-                    weapon_look_at_target,
-                    update_camera_frustum,
-                ),
+                    camera_follow_player,
+                    set_cursor_position,
+                    (
+                        player_look_at_cursor,
+                        weapon_look_at_target,
+                        update_camera_frustum,
+                    ),
+                )
+                    .in_set(AppSystems::Update)
+                    .chain(),
+                tick_dash_cooldown.in_set(AppSystems::TickTimers),
             )
-                .chain()
-                .before(lock_cursor),
-        )
-        .add_systems(
-            Update,
-            (
-                set_player_weapon_fast.run_if(input_pressed(KeyCode::Digit1)),
-                set_player_weapon_medium.run_if(input_pressed(KeyCode::Digit2)),
-                set_player_weapon_slow.run_if(input_pressed(KeyCode::Digit3)),
-            ),
+                .in_set(PausableSystems)
+                .in_set(GameplaySystems),
         );
 }
 
@@ -82,6 +85,15 @@ pub struct Cursor;
 #[derive(Component, Default, Clone, Debug)]
 pub struct Target;
 
+#[derive(Component, Clone, Debug, Deref, DerefMut)]
+struct DashCooldown(Timer);
+
+impl Default for DashCooldown {
+    fn default() -> Self {
+        Self(Timer::from_seconds(1., TimerMode::Once))
+    }
+}
+
 #[derive(InputAction)]
 #[action_output(bool)]
 struct SpinLeft;
@@ -95,8 +107,16 @@ struct SpinRight;
 struct Shoot;
 
 #[derive(InputAction)]
+#[action_output(bool)]
+struct Melee;
+
+#[derive(InputAction)]
 #[action_output(Vec2)]
 struct Move;
+
+#[derive(InputAction)]
+#[action_output(bool)]
+struct Dash;
 
 fn cursor() -> impl Scene {
     bsn! {
@@ -113,109 +133,6 @@ fn cursor() -> impl Scene {
             }
             Mesh3d(asset_value(Sphere::new(0.1)))
             MeshMaterial3d<StandardMaterial>(asset_value(StandardMaterial::default()))
-        ]
-    }
-}
-
-fn weapon_fast(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
-        Box::new(bsn! {
-            @Projectile {
-                @damage: {Damage {
-                    sections: 1,
-                    penetration: 20
-                }},
-                @hit_sound_path: "audio/sound_effects/rifle_hit.wav"
-            }
-            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
-        })
-    };
-
-    bsn! {
-        #Weapon
-        WeaponOf(owner)
-        WorldAssetRoot("weapon.gltf#Scene0")
-        @Weapon {
-            @spawn: projectile,
-            @fire_sound_path: "audio/sound_effects/rifle.wav"
-        }
-        ProjectileSpeed(40.)
-        SpawnRate {
-            rate: Duration::from_millis(100)
-        }
-        Children [
-            SpawnOriginOf(#Weapon)
-            Transform {
-                translation: Vec3 {
-                    z: -0.3
-                }
-            }
-        ]
-    }
-}
-
-fn weapon_medium(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
-        Box::new(bsn! {
-            @Projectile
-            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
-        })
-    };
-
-    bsn! {
-        #Weapon
-        WeaponOf(owner)
-        WorldAssetRoot("weapon.gltf#Scene0")
-        @Weapon {
-            @spawn: projectile
-        }
-        ProjectileSpeed(40.)
-        SpawnRate {
-            rate: Duration::from_millis(500)
-        }
-        Children [
-            SpawnOriginOf(#Weapon)
-            Transform {
-                translation: Vec3 {
-                    z: -0.3
-                }
-            }
-        ]
-    }
-}
-
-fn weapon_slow(owner: Entity) -> impl Scene {
-    let projectile: fn(Entity, &mut World) -> Box<dyn Scene> = |_weapon, _world| {
-        Box::new(bsn! {
-            @Projectile {
-                @damage: {Damage {
-                    sections: 2,
-                    penetration: 200
-                }}
-            }
-            DespawnAfter(Timer::from_seconds(2., TimerMode::Once))
-        })
-    };
-
-    bsn! {
-        #Weapon
-        WeaponOf(owner)
-        WorldAssetRoot("weapon.gltf#Scene0")
-        @Weapon {
-            @spawn: projectile,
-            @fire_sound_path: "audio/sound_effects/tank_fire_heavy.wav"
-        }
-        ProjectileSpeed(40.)
-        SpawnRate {
-            rate: Duration::from_millis(2000)
-        }
-        Children [
-            SpawnOriginOf(#Weapon)
-            Transform {
-                translation: Vec3 {
-                    z: -0.3
-                }
-            }
         ]
     }
 }
@@ -239,11 +156,10 @@ fn add_player_tnua(
             basis: TnuaBuiltinWalkConfig {
                 float_height: 1.5,
                 speed: 5.,
-                ..Default::default()
+                ..default()
             },
-            crouch: TnuaBuiltinCrouchConfig {
-                ..Default::default()
-            },
+            crouch: TnuaBuiltinCrouchConfig { ..default() },
+            dash: TnuaBuiltinDashConfig { ..default() },
         })),
         TnuaAvian3dSensorShape(Collider::cylinder(0.49, 0.0)),
         LockedAxes::ROTATION_LOCKED,
@@ -268,97 +184,22 @@ fn add_player_controls(player: On<Add<Player>>, mut commands: Commands) {
                 Binding(MouseButton::Left)
             ]
             --
+            Action::<Melee>::new()
+            Bindings [
+                Binding(KeyCode::KeyV)
+            ]
+            --
+            Action::<Dash>::new()
+            Bindings [
+                Binding(KeyCode::ShiftLeft)
+            ]
+            --
             Action::<Move>::new()
             Bindings [
                 {preset::cardinal::wasd_keys()}
             ]
         ]
     });
-}
-
-fn add_player_weapon(
-    player: On<Add<Player>>,
-    mut commands: Commands,
-    children: Query<&Children>,
-    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
-) {
-    for entity in q_weapon_attachment_points.iter().filter(|entity| {
-        children
-            .iter_descendants(player.entity)
-            .any(|decendent| decendent == *entity)
-    }) {
-        commands.entity(entity).apply_scene(bsn! {
-            Children [
-                @weapon_fast(player.entity)
-            ]
-        });
-    }
-}
-
-fn set_player_weapon_fast(
-    mut commands: Commands,
-    s_player: Single<Entity, With<Player>>,
-    children: Query<&Children>,
-    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
-) {
-    for entity in q_weapon_attachment_points.iter().filter(|entity| {
-        children
-            .iter_descendants(s_player.entity())
-            .any(|decendent| decendent == *entity)
-    }) {
-        commands
-            .entity(entity)
-            .despawn_children()
-            .apply_scene(bsn! {
-                Children [
-                    @weapon_fast(s_player.entity())
-                ]
-            });
-    }
-}
-
-fn set_player_weapon_medium(
-    mut commands: Commands,
-    s_player: Single<Entity, With<Player>>,
-    children: Query<&Children>,
-    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
-) {
-    for entity in q_weapon_attachment_points.iter().filter(|entity| {
-        children
-            .iter_descendants(s_player.entity())
-            .any(|decendent| decendent == *entity)
-    }) {
-        commands
-            .entity(entity)
-            .despawn_children()
-            .apply_scene(bsn! {
-                Children [
-                    @weapon_medium(s_player.entity())
-                ]
-            });
-    }
-}
-
-fn set_player_weapon_slow(
-    mut commands: Commands,
-    s_player: Single<Entity, With<Player>>,
-    children: Query<&Children>,
-    q_weapon_attachment_points: Query<Entity, With<WeaponAttachmentPoint>>,
-) {
-    for entity in q_weapon_attachment_points.iter().filter(|entity| {
-        children
-            .iter_descendants(s_player.entity())
-            .any(|decendent| decendent == *entity)
-    }) {
-        commands
-            .entity(entity)
-            .despawn_children()
-            .apply_scene(bsn! {
-                Children [
-                    @weapon_slow(s_player.entity())
-                ]
-            });
-    }
 }
 
 fn apply_spin_left(
@@ -419,6 +260,42 @@ fn apply_move(
         desired_motion: direction,
         ..Default::default()
     };
+}
+
+fn apply_dash(
+    _: On<Fire<Dash>>,
+    mut commands: Commands,
+    s_player: Single<(Entity, &GlobalTransform, Option<&DashCooldown>), With<Player>>,
+    mut q_controllers: Query<&mut TnuaController<ControlScheme>>,
+) {
+    if let Some(dash_cooldown) = s_player.2
+        && !dash_cooldown.is_finished()
+    {
+        return;
+    }
+
+    let Ok(mut controller) = q_controllers.get_mut(s_player.0) else {
+        return;
+    };
+
+    let displacement;
+
+    if controller.basis.desired_motion.length() == 0. {
+        displacement = s_player.1.forward().as_vec3();
+    } else {
+        displacement = controller.basis.desired_motion.clone();
+    }
+
+    controller.action_trigger(ControlScheme::Dash(TnuaBuiltinDash {
+        displacement,
+        ..default()
+    }));
+
+    commands.entity(s_player.0).insert(DashCooldown::default());
+}
+
+fn tick_dash_cooldown(time: Res<Time>, mut s_dash_cooldown: Single<&mut DashCooldown>) {
+    s_dash_cooldown.tick(time.delta());
 }
 
 fn stop_move(
@@ -570,30 +447,19 @@ fn weapon_look_at_target(
 fn apply_shoot(
     _: On<Fire<Shoot>>,
     mut commands: Commands,
-    mut gizmos: Gizmos,
-    s_player: Single<Entity, With<Player>>,
-    q_weapons: Query<(Entity, &SpawnOrigins, &WeaponOf)>,
-    q_spawn_origins: Query<&GlobalTransform, With<SpawnOriginOf>>,
+    s_player: Single<&Weapons, With<Player>>,
 ) {
-    for (weapon, transforms) in q_weapons
-        .iter()
-        .flat_map(|(entity, spawn_origins, weapon_of)| {
-            (weapon_of.0 == s_player.entity()).then_some((
-                entity,
-                spawn_origins
-                    .iter()
-                    .flat_map(|entity| q_spawn_origins.get(entity)),
-            ))
-        })
-    {
-        for transform in transforms {
-            gizmos.ray(
-                transform.translation(),
-                transform.forward() * 100.,
-                Color::BLACK,
-            )
-        }
-
+    for weapon in s_player.iter() {
         commands.trigger(SpawnTriggered::<FromWeapon>::new(weapon));
+    }
+}
+
+fn apply_melee(
+    _: On<Fire<Melee>>,
+    mut commands: Commands,
+    s_player: Single<&Melees, With<Player>>,
+) {
+    for melee in s_player.iter() {
+        commands.trigger(SpawnTriggered::<FromMelee>::new(melee));
     }
 }

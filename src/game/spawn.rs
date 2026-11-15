@@ -1,9 +1,10 @@
-use crate::map::Map;
+use crate::game::map::Map;
 use crate::{AppSystems, PausableSystems};
 use bevy::prelude::*;
 use std::f32::consts::PI;
 use std::marker::PhantomData;
 use std::time::Duration;
+use crate::game::GameplaySystems;
 
 pub fn plugin(app: &mut App) {
     app.add_observer(on_add_spawner_origin);
@@ -15,6 +16,7 @@ pub fn plugin(app: &mut App) {
             (tick_spawn_rate, tick_spawn_after::<()>).in_set(AppSystems::TickTimers),
             trigger_spawn_after_done::<()>.in_set(AppSystems::Update),
         )
+            .in_set(GameplaySystems)
             .in_set(PausableSystems),
     );
 }
@@ -195,6 +197,7 @@ fn trigger_spawn_after_done<S: SpawnSceneOrigin>(
         .iter()
         .filter(|spawner| spawner.1.timer.just_finished())
     {
+        info!("Spawner after done");
         commands.trigger(SpawnTriggered::<S>::new(entity));
 
         if spawn_after.timer.mode() == TimerMode::Once {

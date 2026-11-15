@@ -20,7 +20,7 @@
 					],
 					"intensity":683,
 					"type":"directional",
-					"name":"Sun.004"
+					"name":"Sun.002"
 				}
 			]
 		}
@@ -474,7 +474,7 @@
 	],
 	"cameras":[
 		{
-			"name":"Camera.004",
+			"name":"Camera.002",
 			"perspective":{
 				"aspectRatio":1.7777777777777777,
 				"yfov":0.7696185925605304,

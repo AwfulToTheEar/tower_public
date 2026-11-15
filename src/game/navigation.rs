@@ -1,7 +1,9 @@
-﻿use crate::game::{DespawnNextTick, GameLayer};
-use crate::map::Ground;
-use crate::octree::{OctreeSystems, Tree, TreeElement};
-use crate::player::{Cursor, Player};
+﻿use crate::PausableSystems;
+use crate::game::map::Ground;
+use crate::game::octree::{OctreeSystems, Tree, TreeElement};
+use crate::game::player::{Cursor, Player};
+use crate::game::{DespawnNextTick, GameLayer, GameplaySystems};
+use crate::screens::Screen;
 use avian3d::prelude::{
     CollisionLayers, LinearVelocity, RigidBody, SpatialQuery, SpatialQueryFilter,
 };
@@ -26,21 +28,24 @@ pub fn plugin(app: &mut App) {
             (
                 (
                     create_obstacle_bound_points.before(OctreeSystems),
-                    check_obstacle_bound_points_in_player_view
-                        .after(OctreeSystems)
-                        .run_if(resource_exists::<Tree>),
+                    check_obstacle_bound_points_in_player_view.after(OctreeSystems),
                 )
                     .chain(),
                 calculate_path_towards,
                 display_navigator_path,
                 move_along_path,
-            ),
+            )
+                .in_set(GameplaySystems)
+                .in_set(PausableSystems),
         );
 }
 
 #[derive(InputAction)]
 #[action_output(bool)]
 struct GetPath;
+
+#[derive(Component, FromTemplate)]
+pub struct NavBevyMesh(pub Handle<Mesh>);
 
 #[derive(Component, Reflect, Default, Clone, Debug)]
 #[require(CollisionLayers::new([GameLayer::Default, GameLayer::Obstacles], GameLayer::Default))]
@@ -110,14 +115,16 @@ fn add_player_navigation_controls(player: On<Add<Player>>, mut commands: Command
 fn create_obstacle_bound_points(
     mut commands: Commands,
     navmeshes: Res<Assets<NavMesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
     test: Res<Test>,
-    s_navmesh: Single<&ManagedNavMesh>,
+    s_navmesh: Single<(Entity, &ManagedNavMesh, Option<&mut NavBevyMesh>)>,
     q_obstacle_bound_points: Query<Entity, With<ObstacleBoundPoint>>,
     mut asset_events: MessageReader<AssetEvent<NavMesh>>,
     mut gizmos: Gizmos,
-    mut previous_mesh: Local<Option<Mesh>>,
 ) {
-    let navmesh_id = s_navmesh.id();
+    let (navmesh_entity, navmesh, nav_bevy_mesh) = s_navmesh.into_inner();
+    let navmesh_id = navmesh.id();
+
     if !asset_events
         .read()
         .any(|event| event.is_added(navmesh_id) || event.is_modified(navmesh_id))
@@ -131,13 +138,12 @@ fn create_obstacle_bound_points(
 
     mesh.compute_normals();
 
-    if let Some(previous_mesh) = previous_mesh.deref()
+    if let Some(nav_bevy_mesh) = nav_bevy_mesh
+        && let Some(previous_mesh) = meshes.get(nav_bevy_mesh.0.id())
         && mesh.eq(previous_mesh)
     {
         return;
     }
-
-    let _ = previous_mesh.insert(mesh.clone());
 
     for entity in q_obstacle_bound_points.iter() {
         commands.entity(entity).insert(DespawnNextTick);
@@ -219,6 +225,7 @@ fn create_obstacle_bound_points(
                 (vert_a * divisor as f32 + vert_b * (points - divisor) as f32) / points as f32;
 
             commands.spawn_scene(bsn! {
+                DespawnOnExit<Screen>(Screen::Gameplay)
                 ObstacleBoundPoint
                 Occluded
                 TreeElement
@@ -228,12 +235,16 @@ fn create_obstacle_bound_points(
             });
         }
     }
+
+    commands
+        .entity(navmesh_entity)
+        .insert(NavBevyMesh(meshes.add(mesh)));
 }
 
 fn check_obstacle_bound_points_in_player_view(
     mut commands: Commands,
     test: Res<Test>,
-    tree: Res<Tree>,
+    s_tree: Single<(&GlobalTransform, &Tree)>,
     s_player: Single<&GlobalTransform, (With<Player>, Changed<GlobalTransform>)>,
     q_obstacles: Query<Entity, With<Obstacle>>,
     mut q_obstacle_bound_points: Query<
@@ -245,15 +256,11 @@ fn check_obstacle_bound_points_in_player_view(
         With<ObstacleBoundPoint>,
     >,
     spatial_query: SpatialQuery,
-    transform_helper: TransformHelper,
 ) {
+    let (tree_transform, tree) = s_tree.into_inner();
+
     let sphere = BoundingSphere::new(
-        (s_player.translation()
-            - transform_helper
-                .compute_global_transform(tree.root)
-                .unwrap()
-                .translation())
-            * tree.detail() as f32,
+        (s_player.translation() - tree_transform.translation()) * tree.detail() as f32,
         20. * tree.detail() as f32,
     );
 
@@ -450,23 +457,23 @@ pub fn on_world_instance_ready_build_navmesh(
         half_extent_power_2 *= 2;
     }
 
-    commands.insert_resource(Tree::new(entity, half_extent_power_2, Some(4u32)));
+    let tree = Tree::new(half_extent_power_2, Some(4u32));
 
-    let debug = NavMeshDebug(palettes::tailwind::YELLOW_500.into());
-
-    commands.entity(entity).apply_scene(bsn! {
-        Children [
-            #NavMesh
-            NavMeshSettings {
-                fixed: Triangulation::from_mesh(navmesh.get().as_ref(), 0),
-                build_timeout: {Some(5.0)},
-                upward_shift: 0.5,
-                merge_steps: 2,
-                agent_radius: 0.5,
-            }
-            Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2))
-            debug
-            NavMeshUpdateMode::Direct
-        ]
-    });
+    commands
+        .entity(entity)
+        .apply_scene(bsn! {
+            Children [
+                #NavMesh
+                NavMeshSettings {
+                    fixed: Triangulation::from_mesh(navmesh.get().as_ref(), 0),
+                    build_timeout: {Some(5.0)},
+                    upward_shift: 0.5,
+                    merge_steps: 2,
+                    agent_radius: 0.5,
+                }
+                Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2))
+                NavMeshUpdateMode::Direct
+            ]
+        })
+        .insert(tree);
 }

@@ -1,4 +1,4 @@
-﻿use crate::player::Player;
+﻿use crate::game::player::Player;
 use bevy::camera::visibility::RenderLayers;
 use bevy::{
     core_pipeline::{Core3dSystems, FullscreenShader, schedule::Core3d},

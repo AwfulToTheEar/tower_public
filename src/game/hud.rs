@@ -1,5 +1,6 @@
-﻿use crate::AppSystems;
-use crate::unit::{Armor, Health};
+﻿use crate::game::GameplaySystems;
+use crate::game::unit::{Armor, Health};
+use crate::{AppSystems, PausableSystems};
 use bevy::input::common_conditions::input_pressed;
 use bevy::prelude::*;
 use bevy_ui_anchor::{AnchorPoint, AnchorUiConfig, AnchorUiPlugin, AnchoredUiNodes};
@@ -7,8 +8,15 @@ use bevy_ui_anchor::{AnchorPoint, AnchorUiConfig, AnchorUiPlugin, AnchoredUiNode
 pub fn plugin(app: &mut App) {
     app.add_plugins(AnchorUiPlugin::<UiCameraMarker>::new())
         .add_observer(add_health_hud)
-        .add_systems(Update, update_health_and_armor.in_set(AppSystems::Update))
-        .add_systems(Update, reset_dummy.run_if(input_pressed(KeyCode::KeyR)));
+        .add_systems(
+            Update,
+            (
+                update_health_and_armor.in_set(AppSystems::Update),
+                reset_dummy.run_if(input_pressed(KeyCode::KeyR)),
+            )
+                .in_set(GameplaySystems)
+                .in_set(PausableSystems),
+        );
 }
 
 #[derive(Component, Default, Clone, Reflect)]

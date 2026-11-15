@@ -22,6 +22,8 @@ bevy_skein = "^0.7"
 bevy_ui_anchor = { git = "https://github.com/TotalKrill/bevy_ui_anchor.git" }
 vleue_navigator = { version = "^0.17", features = ["avian3d"] }
 oktree = { git = "https://github.com/AwfulToTheEar/oktree.git", branch = "upgrade-to-bevy-0-20", features = ["bevy"] }
+dogoap = {git= "https://github.com/AwfulToTheEar/dogoap.git", branch = "upgrade-to-bevy-0-20"}
+bevy_hanabi = "0.20.0"
 glob = "0.3.4"
 rand = "^0.10"
 enum-iterator = "2.3.0"

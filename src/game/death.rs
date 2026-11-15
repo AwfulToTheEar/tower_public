@@ -1,6 +1,7 @@
-use crate::unit::Died;
+use crate::game::unit::Died;
 use crate::{AppSystems, PausableSystems};
 use bevy::prelude::*;
+use crate::game::GameplaySystems;
 
 pub fn plugin(app: &mut App) {
     app.add_observer(on_death_mark_for_despawn);
@@ -8,6 +9,7 @@ pub fn plugin(app: &mut App) {
         Update,
         despawn_marked_entities
             .in_set(AppSystems::Update)
+            .in_set(GameplaySystems)
             .in_set(PausableSystems),
     );
 }
