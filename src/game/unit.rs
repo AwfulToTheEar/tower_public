@@ -18,5 +18,14 @@ pub struct Health {
 #[type_path = "api"]
 pub struct Armor(pub Vec<u32>);
 
+#[derive(Component, Default, Clone, Debug, Reflect)]
+#[reflect(Component)]
+#[relationship_target(relationship=VisionOf, linked_spawn)]
+pub struct Visions(Vec<Entity>);
+#[derive(Component, FromTemplate, Debug, Reflect)]
+#[reflect(Component)]
+#[relationship(relationship_target=Visions)]
+pub struct VisionOf(pub Entity);
+
 #[derive(EntityEvent)]
 pub struct Died(pub Entity);

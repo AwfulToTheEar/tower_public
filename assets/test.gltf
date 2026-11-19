@@ -20,7 +20,7 @@
 					],
 					"intensity":683,
 					"type":"directional",
-					"name":"Sun.002"
+					"name":"Sun.003"
 				}
 			]
 		}
@@ -474,7 +474,7 @@
 	],
 	"cameras":[
 		{
-			"name":"Camera.002",
+			"name":"Camera.003",
 			"perspective":{
 				"aspectRatio":1.7777777777777777,
 				"yfov":0.7696185925605304,
@@ -486,6 +486,13 @@
 	],
 	"meshes":[
 		{
+			"extras":{
+				"skein":[
+					{
+						"bevy_sonus::ecs::AcousticMaterialPreset":"Concrete"
+					}
+				]
+			},
 			"name":"Anvil.Box.001",
 			"primitives":[
 				{
@@ -500,6 +507,13 @@
 			]
 		},
 		{
+			"extras":{
+				"skein":[
+					{
+						"bevy_sonus::ecs::AcousticMaterialPreset":"Concrete"
+					}
+				]
+			},
 			"name":"Anvil.Box.002",
 			"primitives":[
 				{
@@ -514,6 +528,13 @@
 			]
 		},
 		{
+			"extras":{
+				"skein":[
+					{
+						"bevy_sonus::ecs::AcousticMaterialPreset":"Concrete"
+					}
+				]
+			},
 			"name":"Anvil.Box.003",
 			"primitives":[
 				{
@@ -528,6 +549,13 @@
 			]
 		},
 		{
+			"extras":{
+				"skein":[
+					{
+						"bevy_sonus::ecs::AcousticMaterialPreset":"Concrete"
+					}
+				]
+			},
 			"name":"Anvil.Box.004",
 			"primitives":[
 				{
@@ -542,6 +570,13 @@
 			]
 		},
 		{
+			"extras":{
+				"skein":[
+					{
+						"bevy_sonus::ecs::AcousticMaterialPreset":"Concrete"
+					}
+				]
+			},
 			"name":"Anvil.Box.005",
 			"primitives":[
 				{

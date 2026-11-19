@@ -6,7 +6,10 @@ use crate::{AppSystems, PausableSystems};
 use avian3d::prelude::CollidingEntities;
 use bevy::prelude::*;
 use std::collections::HashSet;
+use bevy_sonus::ecs::SonusPlayerTemplate;
+use bevy_sonus::{SonusControlConfig, SonusEmitter};
 use crate::game::GameplaySystems;
+use crate::game::spacial_audio::SpacialAudioTemplates;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
@@ -33,11 +36,12 @@ pub struct HurtBoxOf(pub Entity);
 
 pub fn check_hit(
     mut commands: Commands,
+    spacial_audio_templates: Res<SpacialAudioTemplates>,
     mut q_hit_boxes: Query<(Entity, &mut Health, Option<&mut Armor>)>,
-    q_source: Query<(Entity, &Damage, Option<&SpawnedBy>, Option<&HitSound>)>,
+    q_source: Query<(Entity, &GlobalTransform, &Damage, Option<&SpawnedBy>, Option<&HitSound>)>,
     q_hurt_boxes: Query<(&CollidingEntities, &HurtBoxOf), Changed<CollidingEntities>>,
 ) {
-    for (source, damage, option_shooter, option_hit_sound) in q_source.iter() {
+    for (source, transform, damage, option_shooter, option_hit_sound) in q_source.iter() {
         let colliding_hurt_boxes = q_hurt_boxes
             .iter()
             .flat_map(|(colliding_entities, hurt_box_of)| {
@@ -57,7 +61,14 @@ pub fn check_hit(
             }
 
             if let Some(HitSound(h)) = option_hit_sound {
-                commands.spawn_scene(sound_effect(h.clone()));
+                let transform = Transform::from(transform.clone());
+
+                commands.spawn_scene(bsn! {
+                    SonusEmitter({h.clone()})
+                    SonusControlConfig
+                    SonusPlayerTemplate({spacial_audio_templates.effect.clone()})
+                    transform
+                });
             }
 
             let mut penetration = damage.penetration as i32;

@@ -5,17 +5,24 @@ use crate::game::player::{Cursor, Player};
 use crate::game::{DespawnNextTick, GameLayer, GameplaySystems};
 use crate::screens::Screen;
 use avian3d::prelude::{
-    CollisionLayers, LinearVelocity, RigidBody, SpatialQuery, SpatialQueryFilter,
+    AngularVelocity, CollisionLayers, LinearVelocity, RigidBody, SpatialQuery, SpatialQueryFilter,
 };
 use bevy::camera::primitives::MeshAabb;
 use bevy::color::palettes;
 use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
+use bevy::tasks::futures_lite::StreamExt;
 use bevy::world_serialization::WorldInstanceReady;
 use bevy_enhanced_input::prelude::*;
+use bevy_tweening::lens::{
+    TransformRotateAdditiveYLens, TransformRotateAxisLens, TransformRotationLens,
+};
+use bevy_tweening::{Lens, Tween, TweenAnim, Tweenable};
+use enum_iterator::Sequence;
 use std::collections::{HashMap, HashSet};
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, PI};
 use std::ops::Deref;
+use std::time::Duration;
 use vleue_navigator::prelude::{ManagedNavMesh, NavMeshSettings, NavMeshUpdateMode};
 use vleue_navigator::{NavMesh, NavMeshDebug, Triangulation};
 
@@ -68,6 +75,18 @@ pub struct Path {
 #[derive(Component, FromTemplate)]
 pub struct MoveTowards(pub Entity);
 
+#[derive(Component, Clone)]
+struct MovementTweenRotation {
+    start: Quat,
+    chain: Vec<MovementTweenRotationEntry>,
+}
+
+#[derive(Clone)]
+struct MovementTweenRotationEntry {
+    end: Duration,
+    rotation: Quat,
+}
+
 #[derive(Resource)]
 struct Test {
     mesh: Handle<Mesh>,
@@ -99,6 +118,60 @@ impl FromWorld for Test {
             invalid,
         }
     }
+}
+
+struct TransformRotationChainLens {
+    start: Quat,
+    chain: Vec<TransformRotationChainLensEntry>,
+    current: Option<Quat>,
+    next: Option<TransformRotationChainLensEntry>,
+}
+
+impl TransformRotationChainLens {
+    fn new(start: Quat, chain: Vec<TransformRotationChainLensEntry>) -> Self {
+        let mut new = Self {
+            start,
+            chain,
+            current: None,
+            next: None,
+        };
+
+        new.chain
+            .sort_by(|entry_a, entry_b| entry_a.end.total_cmp(&entry_b.end));
+
+        new
+    }
+}
+
+impl Lens<Transform> for TransformRotationChainLens {
+    fn lerp(&mut self, mut target: Mut<'_, Transform>, ratio: f32) {
+        if let Some(next) = self.next
+            && next.end < ratio
+        {
+            self.current = Some(next.rotation);
+        }
+
+        let current = self.current.get_or_insert(self.start);
+
+        self.next = self
+            .chain
+            .iter()
+            .filter(|entry| entry.end > ratio)
+            .next()
+            .map(|entry| *entry);
+
+        let Some(next) = self.next else {
+            return;
+        };
+
+        target.rotation = current.slerp(next.rotation, ratio);
+    }
+}
+
+#[derive(Copy, Clone)]
+struct TransformRotationChainLensEntry {
+    end: f32,
+    rotation: Quat,
 }
 
 fn add_player_navigation_controls(player: On<Add<Player>>, mut commands: Commands) {
@@ -388,13 +461,21 @@ fn move_along_path(
     mut commands: Commands,
     s_navmesh: Single<&GlobalTransform, With<ManagedNavMesh>>,
     mut q_navigator: Query<
-        (Entity, &GlobalTransform, &mut Path, &mut LinearVelocity),
+        (
+            Entity,
+            &mut Transform,
+            &GlobalTransform,
+            &mut Path,
+            &mut LinearVelocity,
+        ),
         With<RigidBody>,
     >,
 ) {
-    for (entity, transform, mut path, mut linear_velocity) in q_navigator.iter_mut() {
+    for (entity, mut transform, global_transform, mut path, mut linear_velocity) in
+        q_navigator.iter_mut()
+    {
         let relative_transform =
-            (transform.translation() - s_navmesh.translation()) * Vec3::new(1., 0., 1.);
+            (global_transform.translation() - s_navmesh.translation()) * Vec3::new(1., 0., 1.);
 
         let mut towards = path.current - relative_transform;
         let direction = towards.normalize_or_zero();
@@ -410,6 +491,8 @@ fn move_along_path(
 
             path.current = new_current;
         }
+
+        transform.look_to(direction, Vec3::Y);
 
         linear_velocity.0 = velocity;
     }

@@ -1,18 +1,21 @@
-﻿pub mod damage;
+﻿mod ai;
+pub mod damage;
 mod death;
+pub mod effects;
 mod enemy;
 mod hud;
 mod map;
+pub mod melee;
 pub(crate) mod navigation;
 mod octree;
 pub mod player;
 mod post_processing;
 pub mod projectile;
+pub mod sound_propagation;
+mod spacial_audio;
 pub mod spawn;
 mod unit;
 pub mod weapon;
-pub mod effects;
-pub mod melee;
 
 use crate::game::map::Map;
 use crate::game::navigation::{Obstacle, on_world_instance_ready_build_navmesh};
@@ -25,8 +28,10 @@ use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_asset_loader::prelude::*;
+use bevy_dogoap::prelude::DogoapPlugin;
 use bevy_hanabi::HanabiPlugin;
 use bevy_skein::SkeinPlugin;
+use bevy_sonus::SonusAudioPlugin;
 use bevy_tnua::builtins::{TnuaBuiltinCrouch, TnuaBuiltinDash};
 use bevy_tnua::prelude::*;
 use bevy_tnua_avian3d::TnuaAvian3dPlugin;
@@ -42,6 +47,8 @@ pub fn plugin(app: &mut App) {
         VleueNavigatorPlugin,
         NavmeshUpdaterPlugin::<Collider, Obstacle>::default(),
         HanabiPlugin,
+        DogoapPlugin::default(),
+        SonusAudioPlugin { debug: true },
     ))
     .add_plugins((
         player::plugin,
@@ -59,7 +66,9 @@ pub fn plugin(app: &mut App) {
         enemy::plugin,
         octree::plugin,
         effects::plugin,
+        ai::plugin,
     ))
+    .add_plugins((spacial_audio::plugin, sound_propagation::plugin))
     .init_resource::<Animations>()
     .add_sub_state::<MouseLocked>()
     .init_state::<RoomLoaded>()
@@ -123,7 +132,7 @@ struct RoomAssets {
 #[scheme(basis = TnuaBuiltinWalk)]
 pub enum ControlScheme {
     Crouch(TnuaBuiltinCrouch),
-    Dash(TnuaBuiltinDash)
+    Dash(TnuaBuiltinDash),
 }
 
 #[derive(PhysicsLayer, Default)]
@@ -133,6 +142,7 @@ pub enum GameLayer {
     Player,
     Obstacles,
     Ground,
+    Vision,
 }
 
 #[derive(Component, Reflect, Default, Clone, Debug)]
@@ -194,7 +204,7 @@ fn startup() -> impl SceneList {
             translation: Vec3::new(1., 1., 2.)
         }
         --
-        DespawnOnExit<Screen>(Screen::Gameplay)
+        /*DespawnOnExit<Screen>(Screen::Gameplay)
         WorldAssetRoot("enemy.gltf#Scene0")
         Transform {
             translation: Vec3::new(-5., 0.1, -5.)
@@ -210,7 +220,7 @@ fn startup() -> impl SceneList {
         WorldAssetRoot("enemy.gltf#Scene0")
         Transform {
             translation: Vec3::new(-10., 0.1, -13.)
-        }
+        }*/
     }
 }
 

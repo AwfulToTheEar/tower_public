@@ -1,6 +1,6 @@
 {
 	"asset":{
-		"generator":"Khronos glTF Blender I/O v5.2.41",
+		"generator":"Khronos glTF Blender I/O v5.3.43",
 		"version":"2.0"
 	},
 	"extensionsUsed":[
@@ -1456,7 +1456,10 @@
 						}
 					},
 					{
-						"api::Armor":[100]
+						"api::Armor":[]
+					},
+					{
+						"bevy_sonus::ecs::SonusListener":{}
 					}
 				]
 			},
