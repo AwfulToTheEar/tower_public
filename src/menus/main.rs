@@ -22,6 +22,9 @@ fn spawn_main_menu(mut commands: Commands) {
         @widget::button("Credits")
         on(open_credits_menu)
         --
+        @widget::button("Controls")
+        on(open_controls_menu)
+        --
         @widget::button("Exit")
         on(exit_app)
     };
@@ -35,6 +38,9 @@ fn spawn_main_menu(mut commands: Commands) {
         --
         @widget::button("Credits")
         on(open_credits_menu)
+        --
+        @widget::button("Controls")
+        on(open_controls_menu)
     };
     commands.spawn_scene(bsn! {
         @widget::ui_root("Main Menu")
@@ -65,6 +71,10 @@ fn open_settings_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>
 
 fn open_credits_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>>) {
     next_menu.set(Menu::Credits);
+}
+
+fn open_controls_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>>) {
+    next_menu.set(Menu::Controls);
 }
 
 #[cfg(not(target_family = "wasm"))]

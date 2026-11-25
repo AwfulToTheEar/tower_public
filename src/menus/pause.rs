@@ -28,6 +28,9 @@ fn spawn_pause_menu(mut commands: Commands) {
             @widget::button("Settings")
             on(open_settings_menu)
             --
+            @widget::button("Controls")
+            on(open_controls_menu)
+            --
             @widget::button("Quit to title")
             on(quit_to_title)
         ]
@@ -36,6 +39,10 @@ fn spawn_pause_menu(mut commands: Commands) {
 
 fn open_settings_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>>) {
     next_menu.set(Menu::Settings);
+}
+
+fn open_controls_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>>) {
+    next_menu.set(Menu::Controls);
 }
 
 fn close_menu(_: On<PointerClick>, mut next_menu: ResMut<NextState<Menu>>) {

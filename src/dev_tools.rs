@@ -1,4 +1,4 @@
-﻿use crate::game::sound_propagation::SoundPropagationVolume;
+﻿//use audionimbus::bevy::SpatialAudioDebugPlugin;
 use crate::screens::Screen;
 use avian3d::prelude::PhysicsDebugPlugin;
 use bevy::dev_tools::states::log_transitions;
@@ -12,7 +12,7 @@ pub fn plugin(app: &mut App) {
     app.add_plugins((
         EguiPlugin::default(),
         WorldInspectorPlugin::new(),
-        FilterQueryInspectorPlugin::<With<SoundPropagationVolume>>::default(),
+        //SpatialAudioDebugPlugin::default(),
         //PhysicsDebugPlugin,
     ))
     .add_systems(Update, log_transitions::<Screen>);

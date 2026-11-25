@@ -28,6 +28,7 @@ pub fn plugin(app: &mut App) {
     app.add_input_context::<Player>()
         .add_observer(add_player_controls)
         .add_observer(add_player_tnua)
+        .add_observer(apply_spawn_enemy)
         .add_observer(apply_spin_left)
         .add_observer(apply_spin_right)
         .add_observer(apply_move)
@@ -93,6 +94,10 @@ impl Default for DashCooldown {
         Self(Timer::from_seconds(1., TimerMode::Once))
     }
 }
+
+#[derive(InputAction)]
+#[action_output(bool)]
+struct SpawnEnemy;
 
 #[derive(InputAction)]
 #[action_output(bool)]
@@ -169,6 +174,12 @@ fn add_player_tnua(
 fn add_player_controls(player: On<Add<Player>>, mut commands: Commands) {
     commands.entity(player.entity).apply_scene(bsn! {
         Actions<Player> [
+            Action::<SpawnEnemy>::new()
+            ~Pulse::new(1.)
+            Bindings [
+                Binding(MouseButton::Right),
+            ]
+            --
             Action::<SpinLeft>::new()
             Bindings [
                 Binding(KeyCode::KeyQ)
@@ -199,6 +210,20 @@ fn add_player_controls(player: On<Add<Player>>, mut commands: Commands) {
                 {preset::cardinal::wasd_keys()}
             ]
         ]
+    });
+}
+
+fn apply_spawn_enemy(
+    _: On<Fire<SpawnEnemy>>,
+    mut commands: Commands,
+    s_cursor: Single<&GlobalTransform, With<Cursor>>,
+) {
+    let mut transform = s_cursor.compute_transform();
+    transform.translation.y = 1.;
+
+    commands.spawn_scene(bsn! {
+        WorldAssetRoot("enemy.gltf#Scene0")
+        transform
     });
 }
 

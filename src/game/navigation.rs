@@ -21,30 +21,25 @@ use bevy_tweening::{Lens, Tween, TweenAnim, Tweenable};
 use enum_iterator::Sequence;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
-use std::ops::Deref;
-use std::time::Duration;
 use vleue_navigator::prelude::{ManagedNavMesh, NavMeshSettings, NavMeshUpdateMode};
-use vleue_navigator::{NavMesh, NavMeshDebug, Triangulation};
+use vleue_navigator::{NavMesh, Triangulation};
 
 pub fn plugin(app: &mut App) {
-    app.init_resource::<Test>()
-        .add_observer(add_player_navigation_controls)
-        .add_observer(get_path)
-        .add_systems(
-            Update,
+    app.init_resource::<Test>().add_systems(
+        Update,
+        (
             (
-                (
-                    create_obstacle_bound_points.before(OctreeSystems),
-                    check_obstacle_bound_points_in_player_view.after(OctreeSystems),
-                )
-                    .chain(),
-                calculate_path_towards,
-                display_navigator_path,
-                move_along_path,
+                create_obstacle_bound_points.before(OctreeSystems),
+                check_obstacle_bound_points_in_player_view.after(OctreeSystems),
             )
-                .in_set(GameplaySystems)
-                .in_set(PausableSystems),
-        );
+                .chain(),
+            calculate_path_towards,
+            display_navigator_path,
+            move_along_path,
+        )
+            .in_set(GameplaySystems)
+            .in_set(PausableSystems),
+    );
 }
 
 #[derive(InputAction)]
@@ -74,18 +69,6 @@ pub struct Path {
 
 #[derive(Component, FromTemplate)]
 pub struct MoveTowards(pub Entity);
-
-#[derive(Component, Clone)]
-struct MovementTweenRotation {
-    start: Quat,
-    chain: Vec<MovementTweenRotationEntry>,
-}
-
-#[derive(Clone)]
-struct MovementTweenRotationEntry {
-    end: Duration,
-    rotation: Quat,
-}
 
 #[derive(Resource)]
 struct Test {
@@ -118,71 +101,6 @@ impl FromWorld for Test {
             invalid,
         }
     }
-}
-
-struct TransformRotationChainLens {
-    start: Quat,
-    chain: Vec<TransformRotationChainLensEntry>,
-    current: Option<Quat>,
-    next: Option<TransformRotationChainLensEntry>,
-}
-
-impl TransformRotationChainLens {
-    fn new(start: Quat, chain: Vec<TransformRotationChainLensEntry>) -> Self {
-        let mut new = Self {
-            start,
-            chain,
-            current: None,
-            next: None,
-        };
-
-        new.chain
-            .sort_by(|entry_a, entry_b| entry_a.end.total_cmp(&entry_b.end));
-
-        new
-    }
-}
-
-impl Lens<Transform> for TransformRotationChainLens {
-    fn lerp(&mut self, mut target: Mut<'_, Transform>, ratio: f32) {
-        if let Some(next) = self.next
-            && next.end < ratio
-        {
-            self.current = Some(next.rotation);
-        }
-
-        let current = self.current.get_or_insert(self.start);
-
-        self.next = self
-            .chain
-            .iter()
-            .filter(|entry| entry.end > ratio)
-            .next()
-            .map(|entry| *entry);
-
-        let Some(next) = self.next else {
-            return;
-        };
-
-        target.rotation = current.slerp(next.rotation, ratio);
-    }
-}
-
-#[derive(Copy, Clone)]
-struct TransformRotationChainLensEntry {
-    end: f32,
-    rotation: Quat,
-}
-
-fn add_player_navigation_controls(player: On<Add<Player>>, mut commands: Commands) {
-    let action_of = ActionOf::<Player>::new({ player.entity });
-    commands.spawn_scene(bsn! {
-        action_of
-        Action::<GetPath>::new()
-        Bindings [
-            Binding(MouseButton::Right)
-        ]
-    });
 }
 
 fn create_obstacle_bound_points(
@@ -373,41 +291,6 @@ fn check_obstacle_bound_points_in_player_view(
         commands.entity(entity).remove::<Occluded>();
         material.0 = test.invalid.clone();
     }
-}
-
-fn get_path(
-    _: On<Fire<GetPath>>,
-    mut commands: Commands,
-    navmeshes: Res<Assets<NavMesh>>,
-    s_navmesh: Single<(&GlobalTransform, &ManagedNavMesh)>,
-    s_player: Single<(Entity, &GlobalTransform), With<Player>>,
-    s_cursor: Single<&GlobalTransform, With<Cursor>>,
-) {
-    let navmesh = navmeshes.get(s_navmesh.1.id()).unwrap();
-
-    let relative_player_position = (s_player.1.translation() - s_navmesh.0.translation()).xz();
-    let relative_cursor_position = (s_cursor.translation() - s_navmesh.0.translation()).xz();
-
-    let Some(path) = navmesh.path(relative_player_position, relative_cursor_position) else {
-        return;
-    };
-
-    let Some((first, remaining)) = path.path.split_first() else {
-        return;
-    };
-
-    let mut remaining = remaining
-        .to_vec()
-        .iter()
-        .map(|vec| Vec3::new(vec.x, 0.0, vec.y))
-        .collect::<Vec<_>>();
-    remaining.reverse();
-    let path = Path {
-        current: Vec3::new(first.x, 0.0, first.y),
-        next: remaining,
-    };
-
-    commands.entity(s_player.0).insert(path);
 }
 
 fn calculate_path_towards(

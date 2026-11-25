@@ -11,11 +11,11 @@ mod octree;
 pub mod player;
 mod post_processing;
 pub mod projectile;
-pub mod sound_propagation;
 mod spacial_audio;
 pub mod spawn;
 mod unit;
 pub mod weapon;
+//mod audionimbus;
 
 use crate::game::map::Map;
 use crate::game::navigation::{Obstacle, on_world_instance_ready_build_navmesh};
@@ -30,6 +30,7 @@ use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_asset_loader::prelude::*;
 use bevy_dogoap::prelude::DogoapPlugin;
 use bevy_hanabi::HanabiPlugin;
+use bevy_seedling::SeedlingPlugins;
 use bevy_skein::SkeinPlugin;
 use bevy_sonus::SonusAudioPlugin;
 use bevy_tnua::builtins::{TnuaBuiltinCrouch, TnuaBuiltinDash};
@@ -49,6 +50,7 @@ pub fn plugin(app: &mut App) {
         HanabiPlugin,
         DogoapPlugin::default(),
         SonusAudioPlugin { debug: true },
+        SeedlingPlugins,
     ))
     .add_plugins((
         player::plugin,
@@ -68,7 +70,10 @@ pub fn plugin(app: &mut App) {
         effects::plugin,
         ai::plugin,
     ))
-    .add_plugins((spacial_audio::plugin, sound_propagation::plugin))
+    .add_plugins((
+        spacial_audio::plugin,
+        //audionimbus::plugin
+    ))
     .init_resource::<Animations>()
     .add_sub_state::<MouseLocked>()
     .init_state::<RoomLoaded>()

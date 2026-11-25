@@ -5,6 +5,7 @@ mod main;
 mod pause;
 mod settings;
 mod character_select;
+mod controls;
 
 use crate::MenuCamera;
 use bevy::prelude::*;
@@ -18,6 +19,7 @@ pub(super) fn plugin(app: &mut App) {
         settings::plugin,
         pause::plugin,
         character_select::plugin,
+        controls::plugin,
     ));
 
     app.add_observer(link_menu_ui_to_menu_camera);
@@ -35,6 +37,7 @@ pub enum Menu {
     Settings,
     Pause,
     CharacterSelect,
+    Controls,
 }
 
 fn link_menu_ui_to_menu_camera(
