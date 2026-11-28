@@ -18,7 +18,8 @@ fn spawn_credits_menu(mut commands: Commands) {
         GlobalZIndex(2)
         DespawnOnExit<Menu>(Menu::Controls)
         Children [
-            @widget::header("Controls"),
+            @widget::header("Controls")
+            --
             @controls()
             --
             @widget::button("Back")

@@ -51,7 +51,7 @@ fn settings_grid() -> impl Scene {
                 justify_self: JustifySelf::End
             }
             --
-            @global_volume_widget(),
+            @global_volume_widget()
         ]
     }
 }
@@ -74,7 +74,7 @@ fn global_volume_widget() -> impl Scene {
                 GlobalVolumeLabel
             ]
             --
-            @widget::button_small("+") on(raise_global_volume),
+            @widget::button_small("+") on(raise_global_volume)
         ]
     }
 }

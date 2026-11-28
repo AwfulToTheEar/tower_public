@@ -3,7 +3,6 @@ pub mod damage;
 mod death;
 pub mod effects;
 mod enemy;
-mod hud;
 mod map;
 pub mod melee;
 pub(crate) mod navigation;
@@ -18,10 +17,10 @@ pub mod weapon;
 //mod audionimbus;
 
 use crate::game::map::Map;
-use crate::game::navigation::{Obstacle, on_world_instance_ready_build_navmesh};
+use crate::game::navigation::{on_world_instance_ready_build_navmesh, Obstacle};
 use crate::menus::Menu;
 use crate::screens::Screen;
-use crate::{AppSystems, PausableSystems, set_state};
+use crate::{set_state, AppSystems, PausableSystems};
 use avian3d::prelude::*;
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_just_pressed;
@@ -63,7 +62,6 @@ pub fn plugin(app: &mut App) {
         weapon::plugin,
         melee::plugin,
         death::plugin,
-        hud::plugin,
         navigation::plugin,
         enemy::plugin,
         octree::plugin,
@@ -83,7 +81,7 @@ pub fn plugin(app: &mut App) {
             .load_collection::<RoomAssets>()
             .continue_to_state(RoomLoaded(true)),
     )
-    .add_observer(run_animation)
+        .add_observer(run_animation)
     .add_observer(despawn_link)
     .add_systems(
         OnEnter(Screen::Gameplay),

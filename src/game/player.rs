@@ -177,7 +177,7 @@ fn add_player_controls(player: On<Add<Player>>, mut commands: Commands) {
             Action::<SpawnEnemy>::new()
             ~Pulse::new(1.)
             Bindings [
-                Binding(MouseButton::Right),
+                Binding(MouseButton::Right)
             ]
             --
             Action::<SpinLeft>::new()

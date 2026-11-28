@@ -48,10 +48,12 @@ fn spawn_credits_menu(mut commands: Commands) {
         GlobalZIndex(2)
         DespawnOnExit<Menu>(Menu::Credits)
         Children [
-            @widget::header("Created by"),
+            @widget::header("Created by")
+            --
             @created_by()
             --
-            @widget::header("Assets"),
+            @widget::header("Assets")
+            --
             @assets()
             --
             @widget::button("Back")

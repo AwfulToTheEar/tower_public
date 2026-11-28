@@ -3,11 +3,13 @@ use crate::game::unit::{Armor, Health};
 use crate::{AppSystems, PausableSystems};
 use bevy::input::common_conditions::input_pressed;
 use bevy::prelude::*;
-use bevy_ui_anchor::{AnchorPoint, AnchorUiConfig, AnchorUiPlugin, AnchoredUiNodes};
+use bevy_ui_anchor::{AnchorPoint, AnchorUiConfig, AnchorUiNode, AnchorUiPlugin, AnchoredUiNodes};
+use moonshine_kind::{GetInstanceCommands, Instance};
+use moonshine_view::{ViewOf, Viewable};
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(AnchorUiPlugin::<UiCameraMarker>::new())
-        .add_observer(add_health_hud)
+        .add_observer(add_health_view)
         .add_systems(
             Update,
             (
@@ -25,31 +27,24 @@ pub fn plugin(app: &mut App) {
 pub struct UiCameraMarker;
 
 #[derive(Component, Default, Clone)]
-pub struct Hud;
-
-#[derive(Component, FromTemplate)]
-pub struct HudHealth(pub Entity);
+pub struct HealthSectionFull;
 
 #[derive(Component, Default, Clone)]
-pub struct HudHealthSectionFull;
+pub struct HealthSectionEmpty;
 
 #[derive(Component, Default, Clone)]
-pub struct HudHealthSectionEmpty;
+pub struct ArmorSection;
 
 #[derive(Component, Default, Clone)]
-pub struct HudArmorSection;
-
-#[derive(Component, Default, Clone)]
-pub struct HudArmorSectionInner;
+pub struct ArmorSectionInner;
 
 #[derive(Component, Default, Clone, Reflect)]
 #[reflect(Component)]
 #[type_path = "api"]
-pub struct HudDummy;
+pub struct Dummy;
 
-pub fn hud_health(target: Entity) -> impl Scene {
+pub fn health_view() -> impl Scene {
     bsn! {
-        HudHealth(target)
         Node {
             display: Display::Flex,
             flex_direction: FlexDirection::Row,
@@ -62,7 +57,7 @@ pub fn hud_health(target: Entity) -> impl Scene {
 
 pub fn hud_health_section_full() -> impl Scene {
     bsn! {
-        HudHealthSectionFull
+        HealthSectionFull
         Node {
             height: Val::Px(8.),
             width: Val::Px(40.),
@@ -71,7 +66,7 @@ pub fn hud_health_section_full() -> impl Scene {
         }
         BorderColor::from(Color::Srgba(Srgba::RED))
         Children [
-            HudArmorSectionInner
+            ArmorSectionInner
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
@@ -83,7 +78,7 @@ pub fn hud_health_section_full() -> impl Scene {
 
 pub fn hud_health_section_empty() -> impl Scene {
     bsn! {
-        HudHealthSectionEmpty
+        HealthSectionEmpty
         Node {
             height: Val::Px(8.),
             width: Val::Px(40.),
@@ -96,7 +91,7 @@ pub fn hud_health_section_empty() -> impl Scene {
 
 pub fn hud_armor_section(resistance: u32) -> impl Scene {
     bsn! {
-        HudArmorSection
+        ArmorSection
         Node {
             height: Val::Px(8.),
             width: Val::Px({resistance as f32 / 2.5})
@@ -105,7 +100,7 @@ pub fn hud_armor_section(resistance: u32) -> impl Scene {
         }
         BorderColor::from(Color::Srgba(Srgba::BLUE))
         Children [
-            HudArmorSectionInner
+            ArmorSectionInner
             Node {
                 width: Val::Percent(100.),
                 height: Val::Percent(100.),
@@ -117,16 +112,9 @@ pub fn hud_armor_section(resistance: u32) -> impl Scene {
 
 fn update_health_and_armor(
     mut commands: Commands,
-    q_hud_health: Query<(Entity, &HudHealth)>,
-    q_units: Query<(&Health, &Armor), Or<(Changed<Health>, Changed<Armor>)>>,
+    q_units: Query<(&Health, Option<&Armor>, &Viewable<Health>), Or<(Changed<Health>, Changed<Armor>)>>,
 ) {
-    for (hud_entity, health, armor) in
-        q_hud_health
-            .iter()
-            .flat_map(|(hud_entity, hud_health)| match q_units.get(hud_health.0) {
-                Ok((health, armor)) => Some((hud_entity, health, armor)),
-                Err(_) => None,
-            })
+    for (health, armor, model) in q_units
     {
         let mut sections_full_health = Vec::new();
         let mut sections_empty_health = Vec::new();
@@ -140,12 +128,14 @@ fn update_health_and_armor(
             sections_empty_health.push(hud_health_section_empty())
         }
 
-        for section in armor.iter() {
-            sections_armor.push(hud_armor_section(*section))
+        if let Some(armor) = armor {
+            for section in armor.iter() {
+                sections_armor.push(hud_armor_section(*section))
+            }
         }
 
         commands
-            .entity(hud_entity)
+            .instance(model.view())
             .despawn_children()
             .apply_scene(bsn! {
                 Children [
@@ -159,22 +149,27 @@ fn update_health_and_armor(
     }
 }
 
-fn reset_dummy(mut s_hud_dummy: Single<(&mut Health, &mut Armor), With<HudDummy>>) {
-    s_hud_dummy.0.current = s_hud_dummy.0.sections;
-    s_hud_dummy.1.0 = vec![100, 200, 100]
+fn reset_dummy(mut s_dummy: Single<(&mut Health, &mut Armor), With<Dummy>>) {
+    s_dummy.0.current = s_dummy.0.sections;
+    s_dummy.1.0 = vec![100, 200, 100]
 }
 
-fn add_health_hud(unit: On<Add<Health>>, mut commands: Commands) {
+fn add_health_view(unit: On<Add<Health>>, q_health: Query<Instance<Health>>, mut commands: Commands) -> Result {
     let offset = Some(Vec3::new(0., 0.5, 0.));
 
-    info!("Adding health hud to {}", unit.entity);
-    commands.entity(unit.entity).apply_scene(bsn! {
-        AnchoredUiNodes [
-            AnchorUiConfig {
-                anchorpoint: AnchorPoint::bottommid(),
-                offset: offset,
-            }
-            @hud_health(unit.entity)
-        ]
+    let anchor = AnchorUiNode {
+        target: unit.entity,
+    };
+    let view = ViewOf(q_health.get(unit.entity)?);
+    commands.spawn_scene(bsn! {
+        ~anchor
+        ~view
+        AnchorUiConfig {
+            anchorpoint: AnchorPoint::bottommid(),
+            offset: offset,
+        }
+        @health_view()
     });
+
+    Ok(())
 }

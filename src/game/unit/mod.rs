@@ -1,8 +1,12 @@
 ﻿use bevy::prelude::*;
 use bevy_skein::SkeinAppExt;
 
+mod view;
+
 pub fn plugin(app: &mut App) {
-    app.insert_skein_preset("100 200 100", Armor(vec![100, 200, 100]));
+    app
+        .add_plugins(view::plugin)
+        .insert_skein_preset("100 200 100", Armor(vec![100, 200, 100]));
 }
 
 #[derive(Component, Default, Clone, Debug, Reflect)]
