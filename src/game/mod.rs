@@ -6,15 +6,15 @@ mod enemy;
 mod map;
 pub mod melee;
 pub(crate) mod navigation;
-mod octree;
+//mod octree;
 pub mod player;
 mod post_processing;
 pub mod projectile;
-mod spacial_audio;
+//mod spacial_audio;
 pub mod spawn;
 mod unit;
 pub mod weapon;
-//mod audionimbus;
+mod audionimbus;
 
 use crate::game::map::Map;
 use crate::game::navigation::{on_world_instance_ready_build_navmesh, Obstacle};
@@ -64,13 +64,13 @@ pub fn plugin(app: &mut App) {
         death::plugin,
         navigation::plugin,
         enemy::plugin,
-        octree::plugin,
+        //octree::plugin,
         effects::plugin,
         ai::plugin,
     ))
     .add_plugins((
-        spacial_audio::plugin,
-        //audionimbus::plugin
+        //spacial_audio::plugin,
+        audionimbus::plugin
     ))
     .init_resource::<Animations>()
     .add_sub_state::<MouseLocked>()

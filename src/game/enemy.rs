@@ -2,18 +2,23 @@
 use crate::game::ai::AiSystems;
 use crate::game::ai::alert::{Alert, AlertInfo, AlertOrigin};
 use crate::game::navigation::{MoveTowards, ObstacleBoundPoint, Occluded, Path};
-use crate::game::octree::Tree;
+//use crate::game::octree::Tree;
 use crate::game::player::Player;
 use crate::game::unit::{VisionOf, Visions};
 use crate::game::{GameLayer, GameplaySystems};
-use avian3d::prelude::{Collider, CollidingEntities, CollisionLayers, LockedAxes, Sensor};
+use crate::screens::Screen;
+use avian3d::prelude::{
+    Collider, CollidingEntities, CollisionLayers, LockedAxes, RigidBody, Sensor,
+};
 use bevy::prelude::*;
-use moonshine_kind::Instance;
+use moonshine_kind::{Instance, Kind};
 use std::collections::HashSet;
+use crate::game::ai::player::{LastKnownPlayerPosition, TimeSinceLastAcquiredPlayerPosition, TimeWhenLastAcquiredPlayerPosition};
 
 pub fn plugin(app: &mut App) {
     app.add_observer(enemy_add_vision)
-        .add_systems(Update, enemy_alert_when_player_in_vision.in_set(GameplaySystems).in_set(PausableSystems).before(AiSystems))
+        .add_observer(enemy_add_bound_point_sensor)
+        .add_systems(Update, (enemy_alert_when_player_enter_vision, enemy_update_perceived_player_position_when_in_view).chain().in_set(GameplaySystems).in_set(PausableSystems).before(AiSystems))
     /*.add_systems(
         Update,
         enemy_move_towards_closest_occluded_obstacle_bound_point
@@ -25,16 +30,22 @@ pub fn plugin(app: &mut App) {
 #[derive(Component, Default, Clone, Reflect)]
 #[reflect(Component)]
 #[type_path = "api"]
-#[require(LockedAxes::ROTATION_LOCKED)]
+#[require(LockedAxes::ROTATION_LOCKED, DespawnOnExit::<Screen>(Screen::Gameplay))]
 pub struct Enemy;
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
-pub struct PerceivedPlayerSense(pub(crate) Entity);
+pub struct ObstacleBoundPointSensorRef(Entity);
 
-impl RelationshipTarget for PerceivedPlayerSense {
+impl ObstacleBoundPointSensorRef {
+    pub fn entity(&self) -> Entity {
+        self.0
+    }
+}
+
+impl RelationshipTarget for ObstacleBoundPointSensorRef {
     const LINKED_SPAWN: bool = true;
-    type Relationship = PerceivedPlayerSenseOf;
+    type Relationship = ObstacleBoundPointSensorOf;
     type Collection = Entity;
 
     fn collection(&self) -> &Self::Collection {
@@ -50,22 +61,71 @@ impl RelationshipTarget for PerceivedPlayerSense {
     }
 }
 
-#[derive(Reflect, FromTemplate, SceneComponent)]
-#[relationship(relationship_target = PerceivedPlayerSense)]
+#[derive(SceneComponent, Reflect, FromTemplate)]
+#[relationship(relationship_target = ObstacleBoundPointSensorRef)]
 #[reflect(Component)]
-pub struct PerceivedPlayerSenseOf(pub Entity);
+pub struct ObstacleBoundPointSensorOf(pub Entity);
 
-impl PerceivedPlayerSenseOf {
+impl ObstacleBoundPointSensorOf {
+    fn scene() -> impl Scene {
+        bsn! {@ObstacleBoundPointSensor}
+    }
+}
+
+#[derive(SceneComponent, Reflect, Clone, Default)]
+#[reflect(Component)]
+pub struct ObstacleBoundPointSensor;
+
+impl ObstacleBoundPointSensor {
     fn scene() -> impl Scene {
         bsn! {
-            #PerceivedPlayerSense
             Transform
-            Collider::sphere(10.)
+            Collider::sphere(100.)
             Sensor
             CollisionLayers::new(GameLayer::Default, GameLayer::ObstacleBoundPoints)
             CollidingEntities
         }
     }
+}
+
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+#[require(DespawnOnExit::<Screen>(Screen::Gameplay))]
+pub struct PerceivedPlayer(Entity);
+
+impl PerceivedPlayer {
+    pub fn entity(&self) -> Entity {
+        self.0
+    }
+}
+
+impl RelationshipTarget for PerceivedPlayer {
+    const LINKED_SPAWN: bool = true;
+    type Relationship = PerceivedPlayerOf;
+    type Collection = Entity;
+
+    fn collection(&self) -> &Self::Collection {
+        &self.0
+    }
+
+    fn collection_mut_risky(&mut self) -> &mut Self::Collection {
+        &mut self.0
+    }
+
+    fn from_collection_risky(collection: Self::Collection) -> Self {
+        Self(collection)
+    }
+}
+
+#[derive(Component, Reflect, FromTemplate)]
+#[relationship(relationship_target = PerceivedPlayer)]
+#[reflect(Component)]
+pub struct PerceivedPlayerOf(pub Entity);
+
+pub struct PerceivedPlayerSenor;
+
+impl Kind for PerceivedPlayerSenor {
+    type Filter = (With<ObstacleBoundPointSensor>, With<PerceivedPlayerOf>);
 }
 
 fn enemy_add_vision(enemy: On<Add<Enemy>>, mut commands: Commands) {
@@ -86,7 +146,16 @@ fn enemy_add_vision(enemy: On<Add<Enemy>>, mut commands: Commands) {
     });
 }
 
-fn enemy_alert_when_player_in_vision(
+fn enemy_add_bound_point_sensor(
+    enemy: On<Add<Enemy>>, mut commands: Commands
+) {
+    commands.spawn_scene(bsn! {
+        ChildOf({enemy.entity})
+        @ObstacleBoundPointSensorOf({enemy.entity})
+    });
+}
+
+fn enemy_alert_when_player_enter_vision(
     mut commands: Commands,
     s_player: Single<(Instance<Player>, &GlobalTransform)>,
     q_enemies: Query<(Instance<Enemy>, &Visions)>,
@@ -116,6 +185,36 @@ fn enemy_alert_when_player_in_vision(
     }
 }
 
+fn enemy_update_perceived_player_position_when_in_view(
+    time: Res<Time>,
+    s_player: Single<(Instance<Player>, &GlobalTransform)>,
+    mut q_enemies: Query<(&mut LastKnownPlayerPosition, &mut TimeWhenLastAcquiredPlayerPosition, &Visions), With<Enemy>>,
+    q_visions: Query<&CollidingEntities, With<VisionOf>>,
+) {
+    for (mut last_known_player_position, mut time_when) in
+        q_enemies
+            .iter_mut()
+            .flat_map(|(last_known_player_position, time_when, visions)| {
+                let colliding_entities = visions
+                    .iter()
+                    .flat_map(|vision| {
+                        q_visions
+                            .get(vision)
+                            .map(|colliding_entities| colliding_entities.iter().cloned())
+                    })
+                    .flatten()
+                    .collect::<Vec<_>>();
+
+                colliding_entities
+                    .contains(&s_player.0.entity())
+                    .then(|| (last_known_player_position, time_when))
+            })
+    {
+        last_known_player_position.0 = s_player.1.translation();
+        time_when.0 = time.elapsed();
+    }
+}
+
 fn enemy_move_towards_player(
     enemy: On<Add<Enemy>>,
     mut commands: Commands,
@@ -126,7 +225,7 @@ fn enemy_move_towards_player(
         .insert(MoveTowards::Entity(s_player.entity()));
 }
 
-fn enemy_move_towards_closest_occluded_obstacle_bound_point(
+/*fn enemy_move_towards_closest_occluded_obstacle_bound_point(
     mut commands: Commands,
     s_tree: Single<(&GlobalTransform, &Tree)>,
     _: Single<(), (Changed<Transform>, With<Player>)>,
@@ -197,4 +296,4 @@ fn enemy_move_towards_closest_occluded_obstacle_bound_point(
         *move_towards = *point_entity;
         commands.entity(entity).remove::<Path>();
     }
-}
+}*/

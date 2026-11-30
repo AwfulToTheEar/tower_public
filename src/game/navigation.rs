@@ -1,7 +1,7 @@
 ﻿use crate::PausableSystems;
-use crate::game::enemy::PerceivedPlayerSenseOf;
+use crate::game::enemy::{ObstacleBoundPointSensorOf, PerceivedPlayer, PerceivedPlayerSenor};
 use crate::game::map::Ground;
-use crate::game::octree::{OctreeSystems, Tree, TreeElement};
+//use crate::game::octree::{OctreeSystems, Tree, TreeElement};
 use crate::game::player::{Cursor, Player};
 use crate::game::{DespawnNextTick, GameLayer, GameplaySystems};
 use crate::screens::Screen;
@@ -60,26 +60,39 @@ pub struct Obstacle;
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
-#[relationship_target(relationship = OcclusionFrom)]
+#[relationship_target(relationship = OcclusionFrom, linked_spawn)]
 pub struct OccludedFor(Vec<Entity>);
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
 #[relationship(relationship_target = OccludedFor)]
-pub struct OcclusionFrom(Entity);
+pub struct OcclusionFrom(pub Entity);
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
 #[relationship(relationship_target = Occluded)]
-pub struct OcclusionTo(Entity);
+pub struct OcclusionTo(pub Entity);
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
-#[relationship_target(relationship = OcclusionTo)]
+#[relationship_target(relationship = OcclusionTo, linked_spawn)]
 pub struct Occluded(Vec<Entity>);
 
-#[derive(Component, Default, Clone)]
+#[derive(SceneComponent, Default, Clone)]
 pub struct ObstacleBoundPoint;
+
+impl ObstacleBoundPoint {
+    fn scene() -> impl Scene {
+        bsn! {
+            DespawnOnExit<Screen>(Screen::Gameplay)
+            RigidBody::Static
+            Sensor
+            Collider::sphere(0.1)
+            CollisionLayers::new(GameLayer::ObstacleBoundPoints, GameLayer::Default)
+            Transform
+        }
+    }
+}
 
 #[derive(Component, Default, Clone)]
 pub struct Path {
@@ -240,10 +253,7 @@ fn create_obstacle_bound_points(
 
             commands.spawn_scene(bsn! {
                 #ObstacleBoundPoint
-                DespawnOnExit<Screen>(Screen::Gameplay)
-                ObstacleBoundPoint
-                Collider::sphere(0.1)
-                CollisionLayers::new(GameLayer::ObstacleBoundPoints, GameLayer::Default)
+                @ObstacleBoundPoint
                 Transform::from_translation(point - edge_normal + Vec3::Y / 2.)
                 Mesh3d({test.mesh.clone()})
                 MeshMaterial3d<StandardMaterial>({test.default.clone()})
@@ -261,11 +271,11 @@ fn check_obstacle_bound_points_in_perceived_player_sense(
     test: Res<Test>,
     q_perceived_player: Query<
         (
-            Instance<PerceivedPlayerSenseOf>,
+            Instance<PerceivedPlayerSenor>,
             &GlobalTransform,
             &CollidingEntities,
         ),
-        Changed<CollidingEntities>,
+        (Or<(Changed<GlobalTransform>, Changed<CollidingEntities>)>),
     >,
     q_obstacles: Query<Entity, With<Obstacle>>,
     mut q_obstacle_bound_points: Query<
@@ -276,7 +286,6 @@ fn check_obstacle_bound_points_in_perceived_player_sense(
     spatial_query: SpatialQuery,
 ) {
     for (player, player_transform, colliding_entities) in q_perceived_player.iter() {
-        info!("{:?}", colliding_entities.len());
         for entity in colliding_entities.iter() {
             let Ok((mut material, transform)) = q_obstacle_bound_points.get_mut(*entity) else {
                 continue;
@@ -299,26 +308,30 @@ fn check_obstacle_bound_points_in_perceived_player_sense(
                 continue;
             };
 
-            if q_obstacles.contains(res.entity) {
-                commands.spawn_scene(bsn! {
-                    OcclusionFrom({*entity})
-                    OcclusionTo({player.entity()})
-                });
-                material.0 = test.valid.clone();
-                continue;
-            }
-
-            material.0 = test.invalid.clone();
-
             let Some(occlusion) = q_occlusions
                 .iter()
                 .find(|(_, occlusion_from, occlusion_to)| {
                     occlusion_from.0 == *entity && occlusion_to.0 == player.entity()
                 })
             else {
+                if q_obstacles.contains(res.entity) {
+                    commands.spawn_scene(bsn! {
+                        OcclusionFrom({*entity})
+                        OcclusionTo({player.entity()})
+                    });
+                    material.0 = test.valid.clone();
+                    continue;
+                }
+
+                material.0 = test.invalid.clone();
                 continue;
             };
 
+            if q_obstacles.contains(res.entity) {
+                continue;
+            }
+
+            material.0 = test.invalid.clone();
             commands.entity(occlusion.0).despawn();
         }
     }
@@ -457,7 +470,7 @@ pub fn on_world_instance_ready_build_navmesh(
         half_extent_power_2 *= 2;
     }
 
-    let tree = Tree::new(half_extent_power_2, Some(4u32));
+    //let tree = Tree::new(half_extent_power_2, Some(4u32));
 
     commands
         .entity(entity)
@@ -474,6 +487,6 @@ pub fn on_world_instance_ready_build_navmesh(
                 Transform::from_rotation(Quat::from_rotation_x(FRAC_PI_2))
                 NavMeshUpdateMode::Direct
             ]
-        })
-        .insert(tree);
+        });
+        //.insert(tree);
 }

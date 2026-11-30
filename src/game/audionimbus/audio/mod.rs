@@ -1,4 +1,4 @@
-mod node;
+pub mod node;
 mod path;
 mod shared_direction;
 

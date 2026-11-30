@@ -1,12 +1,13 @@
 use crate::game::damage::{Damage, HurtBoxOf};
 use crate::game::{DespawnLink, DespawnOnCollision};
+use avian3d::prelude::CollidingEntities;
 use avian3d::{
     collision::collider::Collider,
     dynamics::rigid_body::{LinearVelocity, RigidBody},
 };
 use bevy::prelude::*;
+use bevy_seedling::prelude::AudioSample;
 use std::f32::consts::PI;
-use avian3d::prelude::CollidingEntities;
 
 pub fn plugin(_app: &mut App) {}
 
@@ -30,7 +31,7 @@ pub struct FireSound(pub Handle<AudioSource>);
 
 #[derive(Component, Reflect, FromTemplate, Clone)]
 #[reflect(Component)]
-pub struct HitSound(pub Handle<AudioSource>);
+pub struct HitSound(pub Handle<AudioSample>);
 
 #[derive(Component, Reflect, FromTemplate)]
 #[reflect(Component)]
@@ -69,7 +70,9 @@ impl Default for ProjectileProps {
 
 impl Projectile {
     fn scene(props: ProjectileProps) -> impl Scene {
-        let despawn_on_collision = props.despawn_on_collision.then_some(bsn! {DespawnOnCollision});
+        let despawn_on_collision = props
+            .despawn_on_collision
+            .then_some(bsn! {DespawnOnCollision});
         let damage = props.damage.map(|component| bsn! {component});
         bsn! {
             #Projectile

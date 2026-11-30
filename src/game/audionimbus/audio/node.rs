@@ -52,7 +52,7 @@ impl AudioNode for SpatialNode {
         Ok(AudioNodeInfo::new()
             .debug_name("audionimbus_spatial_node")
             .channel_config(ChannelConfig {
-                num_inputs: ChannelCount::ZERO,
+                num_inputs: ChannelCount::MONO,
                 num_outputs: ChannelCount::STEREO,
             }))
     }
@@ -83,7 +83,6 @@ struct SpatialProcessor {
     direct_path: DirectPath,
     reflections_path: ConvolutionPath,
     reverb_path: ConvolutionPath,
-    tone: ToneBurst,
     dry_buffer: Vec<f32>,
     mix_buffer: Vec<f32>,
     frame_size: usize,
@@ -118,13 +117,6 @@ impl SpatialProcessor {
             reflections_path: ConvolutionPath::new(&context, &audio_settings, hrtf.clone()),
             reverb_path: ConvolutionPath::new(&context, &audio_settings, hrtf.clone()),
             hrtf,
-            tone: ToneBurst::new(
-                TONE_FREQUENCY,
-                TONE_AMPLITUDE,
-                TONE_ON_DURATION,
-                TONE_OFF_DURATION,
-                stream_info.sample_rate.get(),
-            ),
             dry_buffer: vec![0.0; frame_size],
             mix_buffer: vec![0.0; frame_size * 2],
             frame_size,
@@ -132,14 +124,21 @@ impl SpatialProcessor {
     }
 
     fn rebuild_for_stream(&mut self, stream_info: &StreamInfo) {
-        *self = Self::new(
-            self.entity,
-            self.context.clone(),
-            self.direct_output.clone(),
-            self.reflections_reverb_output.clone(),
-            self.direction.clone(),
-            stream_info,
-        );
+        let audio_settings = AudioSettings {
+            sampling_rate: stream_info.sample_rate.get(),
+            frame_size: stream_info.max_block_frames.get(),
+        };
+        let hrtf = Hrtf::try_new(&self.context, &audio_settings, &HrtfSettings::default())
+            .expect("failed to create HRTF");
+        let frame_size = audio_settings.frame_size as usize;
+
+        self.direct_path = DirectPath::new(&self.context, &audio_settings, hrtf.clone());
+        self.reflections_path = ConvolutionPath::new(&self.context, &audio_settings, hrtf.clone());
+        self.reverb_path = ConvolutionPath::new(&self.context, &audio_settings, hrtf.clone());
+        self.hrtf = hrtf;
+        self.dry_buffer = vec![0.0; frame_size];
+        self.mix_buffer = vec![0.0; frame_size * 2];
+        self.frame_size = frame_size;
     }
 }
 
@@ -147,12 +146,15 @@ impl AudioNodeProcessor for SpatialProcessor {
     fn process(
         &mut self,
         info: &ProcInfo,
-        ProcBuffers { outputs, .. }: ProcBuffers,
+        ProcBuffers { inputs, outputs }: ProcBuffers,
         _extra: &mut ProcExtra,
     ) -> ProcessStatus {
+        if info.in_silence_mask.all_channels_silent(inputs.len()) {
+            return ProcessStatus::ClearAllOutputs;
+        }
+
         let frames = info.frames;
-        self.dry_buffer[..frames].fill(0.0);
-        self.tone.fill(&mut self.dry_buffer[..frames]);
+        self.dry_buffer[0..frames].copy_from_slice(inputs[0]);
 
         if frames < self.frame_size {
             self.dry_buffer[frames..].fill(0.0);

@@ -1,20 +1,27 @@
-use crate::audio::sound_effect;
+use crate::audio::{SoundEffect, sound_effect};
+use crate::game::audionimbus::audio::{SharedDirection, SpatialNode};
 use crate::game::projectile::HitSound;
 use crate::game::spawn::SpawnedBy;
 use crate::game::unit::{Armor, Died, Health};
 use crate::{AppSystems, PausableSystems};
+use audionimbus::bevy::prelude::*;
 use avian3d::prelude::CollidingEntities;
 use bevy::prelude::*;
+use bevy_seedling::prelude::PlaybackSettings;
+use bevy_seedling::prelude::*;
 use std::collections::HashSet;
-use bevy_sonus::ecs::SonusPlayerTemplate;
-use bevy_sonus::{SonusControlConfig, SonusEmitter};
+//use bevy_sonus::ecs::SonusPlayerTemplate;
+//use bevy_sonus::{SonusControlConfig, SonusEmitter};
 use crate::game::GameplaySystems;
-use crate::game::spacial_audio::SpacialAudioTemplates;
+//use crate::game::spacial_audio::SpacialAudioTemplates;
 
 pub fn plugin(app: &mut App) {
     app.add_systems(
         Update,
-        check_hit.in_set(AppSystems::Update).in_set(PausableSystems).in_set(GameplaySystems),
+        check_hit
+            .in_set(AppSystems::Update)
+            .in_set(PausableSystems)
+            .in_set(GameplaySystems),
     );
 }
 
@@ -36,9 +43,19 @@ pub struct HurtBoxOf(pub Entity);
 
 pub fn check_hit(
     mut commands: Commands,
-    spacial_audio_templates: Res<SpacialAudioTemplates>,
+    //spacial_audio_templates: Res<SpacialAudioTemplates>,
+    context: Res<Context>,
+    simulation: Res<Simulation>,
+    direct_simulation: Res<DirectSimulation>,
+    reflections_reverb_simulation: Res<ReflectionsReverbSimulation>,
     mut q_hit_boxes: Query<(Entity, &mut Health, Option<&mut Armor>)>,
-    q_source: Query<(Entity, &GlobalTransform, &Damage, Option<&SpawnedBy>, Option<&HitSound>)>,
+    q_source: Query<(
+        Entity,
+        &GlobalTransform,
+        &Damage,
+        Option<&SpawnedBy>,
+        Option<&HitSound>,
+    )>,
     q_hurt_boxes: Query<(&CollidingEntities, &HurtBoxOf), Changed<CollidingEntities>>,
 ) {
     for (source, transform, damage, option_shooter, option_hit_sound) in q_source.iter() {
@@ -63,12 +80,30 @@ pub fn check_hit(
             if let Some(HitSound(h)) = option_hit_sound {
                 let transform = Transform::from(transform.clone());
 
-                commands.spawn_scene(bsn! {
-                    SonusEmitter({h.clone()})
-                    SonusControlConfig
-                    SonusPlayerTemplate({spacial_audio_templates.effect.clone()})
+                let source = Source::try_new(&simulation).expect("failed to create orb source");
+
+                let mut entity_commands = commands.spawn_scene(bsn! {
+                    #SpatialSoundEffect
+                    ~source
                     transform
                 });
+
+                let entity = entity_commands.id();
+                let direction = SharedDirection::new(Vec3::X);
+                entity_commands.insert((
+                    SamplePlayer::new(h.clone()),
+                    PlaybackSettings {
+                        on_complete: OnComplete::Despawn,
+                        ..default()
+                    },
+                    sample_effects![SpatialNode::new(
+                        entity,
+                        context.clone(),
+                        direct_simulation.output(),
+                        reflections_reverb_simulation.output(),
+                        direction,
+                    )],
+                ));
             }
 
             let mut penetration = damage.penetration as i32;

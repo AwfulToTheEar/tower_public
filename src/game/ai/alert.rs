@@ -1,13 +1,14 @@
-﻿use crate::PausableSystems;
-use crate::game::GameplaySystems;
+﻿use crate::game::GameplaySystems;
 use crate::game::ai::{AiSystems, UpdatePlannerNextFrame};
+use crate::game::enemy::{ObstacleBoundPointSensorRef, ObstacleBoundPointSensorOf};
 use crate::game::navigation::{MoveTowards, Path};
+use crate::{PausableSystems, Pause};
 use bevy::ecs::system::{RunSystemOnce, SystemId, SystemParam, SystemState};
 use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy_dogoap::prelude::*;
 use std::time::Duration;
-use crate::game::enemy::{PerceivedPlayerSense, PerceivedPlayerSenseOf};
+use crate::game::ai::player::{LastKnownPlayerPosition, TimeWhenLastAcquiredPlayerPosition};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<GoToAlertActionSystems>()
@@ -17,11 +18,16 @@ pub fn plugin(app: &mut App) {
         .add_systems(
             Update,
             (
-                update_time_since_last_alert,
-                update_time_since_last_aquired_player_position,
-                update_perceived_player_sense
-            )
-                .in_set(AiSystems),
+                (
+                    update_time_since_last_alert,
+                )
+                    .in_set(AiSystems),
+                (
+                    update_time_when_last_alerted_on_pause,
+                )
+                    .in_set(GameplaySystems)
+                    .run_if(in_state(Pause(true))),
+            ),
         );
 
     register_components!(
@@ -30,12 +36,11 @@ pub fn plugin(app: &mut App) {
             AlertConfidence,
             AlertedBy,
             IsAtAlertLocation,
-            TimeSinceLastAlert,
-            TimeSinceLastAcquiredPlayerPosition
+            TimeSinceLastAlert
         ]
     );
 
-    register_actions!(app, [GoToAlertAction, LookAroundAction]);
+    register_actions!(app, [GoToAlertAction]);
 }
 
 #[derive(EntityEvent)]
@@ -101,17 +106,9 @@ pub struct IsAtAlertLocation(pub bool);
 #[reflect(Component, Default)]
 pub struct TimeSinceLastAlert(pub f64);
 
-#[derive(Component, Reflect, Clone, Default, DatumComponent, Deref, DerefMut)]
-#[reflect(Component, Default)]
-pub struct TimeSinceLastAcquiredPlayerPosition(pub f64);
-
 #[derive(Component, Reflect, Clone, Deref, DerefMut)]
 #[reflect(Component)]
 pub struct TimeWhenLastAlerted(pub Duration);
-
-#[derive(Component, Reflect, Clone, Deref, DerefMut)]
-#[reflect(Component)]
-pub struct TimeWhenLastAcquiredPlayerPosition(pub Duration);
 
 #[derive(Component, Reflect, Clone, Debug)]
 #[reflect(Component)]
@@ -120,15 +117,8 @@ pub enum AlertInfo {
     Position(Vec3),
 }
 
-#[derive(Component, Reflect, Clone, Deref, DerefMut)]
-#[reflect(Component)]
-pub struct LastKnownPlayerPosition(pub Vec3);
-
 #[derive(Component, Clone, Reflect, Default, ActionComponent)]
 pub struct GoToAlertAction;
-
-#[derive(Component, Clone, Reflect, Default, ActionComponent)]
-pub struct LookAroundAction;
 
 fn handle_go_to_alert_action(
     actor: On<Add<GoToAlertAction>>,
@@ -166,6 +156,16 @@ fn go_to_alert_position(
     Ok(())
 }
 
+fn complete_go_to_alert_action(
+    event: On<Remove<Path>>,
+    mut commands: Commands,
+    q_actors: Query<(), With<GoToAlertAction>>,
+) {
+    if q_actors.contains(event.entity) {
+        commands.entity(event.entity).remove::<GoToAlertAction>();
+    }
+}
+
 fn handle_alert(alert: On<Alert>, mut commands: Commands, time: Res<Time>) {
     let time_when = TimeWhenLastAlerted(time.elapsed());
     let info = alert.info.clone();
@@ -185,11 +185,6 @@ fn handle_alert(alert: On<Alert>, mut commands: Commands, time: Res<Time>) {
         });
     }
 
-    info!(
-        "alert: {:?} confidence: {} origin: {:?}",
-        info, alert.confidence, alert.origin
-    );
-
     commands.entity(alert.entity).apply_scene(bsn! {
         UpdatePlannerNextFrame
         AlertedBy({alert.origin.clone()})
@@ -198,38 +193,6 @@ fn handle_alert(alert: On<Alert>, mut commands: Commands, time: Res<Time>) {
         ~confidence
         @player_info
     });
-}
-
-fn complete_go_to_alert_action(
-    event: On<Remove<Path>>,
-    mut commands: Commands,
-    q_actors: Query<(), With<GoToAlertAction>>,
-) {
-    if q_actors.contains(event.entity) {
-        commands.entity(event.entity).remove::<GoToAlertAction>();
-    }
-}
-
-fn update_perceived_player_sense(
-    mut commands: Commands,
-    q_actors: Query<(Entity, &LastKnownPlayerPosition, Option<&PerceivedPlayerSense>), Changed<LastKnownPlayerPosition>>,
-    mut q_perceived_player_senses: Query<&mut Transform, With<PerceivedPlayerSenseOf>>,
-) -> Result {
-    for (actor, player_pos, perceived_player_sense) in q_actors.iter() {
-        if let Some(mut perceived_player_sense) = perceived_player_sense.and_then(|sense| q_perceived_player_senses.get_mut(sense.0).ok()) {
-            perceived_player_sense.translation = player_pos.0;
-            continue;
-        }
-
-        commands.spawn_scene(bsn! {
-            @PerceivedPlayerSenseOf(actor)
-            Transform {
-                translation: {player_pos.0},
-            }
-        });
-    }
-
-    Ok(())
 }
 
 fn update_time_since_last_alert(
@@ -241,14 +204,11 @@ fn update_time_since_last_alert(
     }
 }
 
-fn update_time_since_last_aquired_player_position(
-    mut q_actors: Query<(
-        &mut TimeSinceLastAcquiredPlayerPosition,
-        &TimeWhenLastAcquiredPlayerPosition,
-    )>,
+fn update_time_when_last_alerted_on_pause(
+    mut q_actors: Query<(&TimeSinceLastAlert, &mut TimeWhenLastAlerted)>,
     time: Res<Time>,
 ) {
-    for (mut time_since, time_when) in q_actors.iter_mut() {
-        time_since.0 = (time.elapsed() - time_when.0).as_secs_f64();
+    for (time_since, mut time_when) in q_actors.iter_mut() {
+        time_when.0 = (time.elapsed() - Duration::from_secs_f64(time_since.0));
     }
 }

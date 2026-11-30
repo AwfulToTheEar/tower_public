@@ -8,6 +8,7 @@ use crate::game::{
     ControlScheme, ControlSchemeConfig, DespawnAfter, GameLayer, GameplaySystems, lock_cursor,
 };
 use crate::{AppSystems, PausableSystems};
+use audionimbus::bevy::Listener;
 use avian3d::prelude::{Collider, CollisionLayers, LockedAxes, SpatialQuery, SpatialQueryFilter};
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::common_conditions::input_pressed;
@@ -60,7 +61,7 @@ pub fn plugin(app: &mut App) {
 
 #[derive(Component, Reflect, Default, Clone, Debug)]
 #[reflect(Component)]
-#[require(CollisionLayers::new([GameLayer::Default, GameLayer::Player], GameLayer::Default))]
+#[require(CollisionLayers::new([GameLayer::Default, GameLayer::Player], GameLayer::Default), Listener = Listener)]
 #[type_path = "api"]
 pub struct Player;
 

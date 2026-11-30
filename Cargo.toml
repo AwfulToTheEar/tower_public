@@ -28,7 +28,7 @@ bevy_hanabi = "0.20.0"
 bevy_sonus = { path = "../bevy_sonus" }
 moonshine-view = { git = "https://github.com/AwfulToTheEar/moonshine_view.git" }
 moonshine-kind = "0.6.0"
-#audionimbus = { version = "0.18", features = ["bevy", "auto-install"] }
+audionimbus = { version = "0.18", features = ["bevy", "auto-install"] }
 bevy_seedling = "0.9"
 glob = "0.3.4"
 rand = "^0.10"

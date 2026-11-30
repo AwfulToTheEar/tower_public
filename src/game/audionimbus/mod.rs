@@ -7,7 +7,7 @@ use bevy_seedling::platform::{
     cpal::{CpalConfig, CpalOutputConfig},
 };
 use bevy_seedling::prelude::*;
-mod audio;
+pub mod audio;
 mod consts;
 mod dsp;
 mod scene;
