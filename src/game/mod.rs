@@ -145,7 +145,7 @@ pub enum GameLayer {
     Player,
     Obstacles,
     Ground,
-    Vision,
+    ObstacleBoundPoints,
 }
 
 #[derive(Component, Reflect, Default, Clone, Debug)]

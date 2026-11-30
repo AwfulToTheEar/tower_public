@@ -1,20 +1,25 @@
 ﻿use crate::PausableSystems;
+use crate::game::ai::AiSystems;
+use crate::game::ai::alert::{Alert, AlertInfo, AlertOrigin};
 use crate::game::navigation::{MoveTowards, ObstacleBoundPoint, Occluded, Path};
 use crate::game::octree::Tree;
 use crate::game::player::Player;
-use crate::game::unit::VisionOf;
+use crate::game::unit::{VisionOf, Visions};
 use crate::game::{GameLayer, GameplaySystems};
 use avian3d::prelude::{Collider, CollidingEntities, CollisionLayers, LockedAxes, Sensor};
 use bevy::prelude::*;
+use moonshine_kind::Instance;
 use std::collections::HashSet;
 
 pub fn plugin(app: &mut App) {
-    app.add_observer(enemy_add_vision).add_systems(
+    app.add_observer(enemy_add_vision)
+        .add_systems(Update, enemy_alert_when_player_in_vision.in_set(GameplaySystems).in_set(PausableSystems).before(AiSystems))
+    /*.add_systems(
         Update,
         enemy_move_towards_closest_occluded_obstacle_bound_point
             .in_set(GameplaySystems)
             .in_set(PausableSystems),
-    );
+    )*/;
 }
 
 #[derive(Component, Default, Clone, Reflect)]
@@ -22,6 +27,46 @@ pub fn plugin(app: &mut App) {
 #[type_path = "api"]
 #[require(LockedAxes::ROTATION_LOCKED)]
 pub struct Enemy;
+
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+pub struct PerceivedPlayerSense(pub(crate) Entity);
+
+impl RelationshipTarget for PerceivedPlayerSense {
+    const LINKED_SPAWN: bool = true;
+    type Relationship = PerceivedPlayerSenseOf;
+    type Collection = Entity;
+
+    fn collection(&self) -> &Self::Collection {
+        &self.0
+    }
+
+    fn collection_mut_risky(&mut self) -> &mut Self::Collection {
+        &mut self.0
+    }
+
+    fn from_collection_risky(collection: Self::Collection) -> Self {
+        Self(collection)
+    }
+}
+
+#[derive(Reflect, FromTemplate, SceneComponent)]
+#[relationship(relationship_target = PerceivedPlayerSense)]
+#[reflect(Component)]
+pub struct PerceivedPlayerSenseOf(pub Entity);
+
+impl PerceivedPlayerSenseOf {
+    fn scene() -> impl Scene {
+        bsn! {
+            #PerceivedPlayerSense
+            Transform
+            Collider::sphere(10.)
+            Sensor
+            CollisionLayers::new(GameLayer::Default, GameLayer::ObstacleBoundPoints)
+            CollidingEntities
+        }
+    }
+}
 
 fn enemy_add_vision(enemy: On<Add<Enemy>>, mut commands: Commands) {
     let vision_length = 3.;
@@ -35,10 +80,40 @@ fn enemy_add_vision(enemy: On<Add<Enemy>>, mut commands: Commands) {
             Collider::cone(vision_radius, vision_length)
             CollidingEntities
             Sensor
-            CollisionLayers::new([GameLayer::Vision], [GameLayer::Obstacles, GameLayer::Player])
+            CollisionLayers::new([GameLayer::Default], [GameLayer::Obstacles, GameLayer::Player])
             Transform::from_translation(-Vec3::Z * vision_length / 2.).looking_to(Dir3::Y, Dir3::Z)
         ]
     });
+}
+
+fn enemy_alert_when_player_in_vision(
+    mut commands: Commands,
+    s_player: Single<(Instance<Player>, &GlobalTransform)>,
+    q_enemies: Query<(Instance<Enemy>, &Visions)>,
+    q_visions: Query<&CollidingEntities, (With<VisionOf>, Changed<CollidingEntities>)>,
+) {
+    for enemy in q_enemies.iter().flat_map(|(enemy, visions)| {
+        let colliding_entities = visions
+            .iter()
+            .flat_map(|vision| {
+                q_visions
+                    .get(vision)
+                    .map(|colliding_entities| colliding_entities.iter().cloned())
+            })
+            .flatten()
+            .collect::<Vec<_>>();
+
+        colliding_entities
+            .contains(&s_player.0.entity())
+            .then(|| enemy)
+    }) {
+        commands.trigger(Alert {
+            entity: enemy.entity(),
+            origin: AlertOrigin::Vision,
+            info: AlertInfo::Position(s_player.1.translation()),
+            confidence: 1.0,
+        })
+    }
 }
 
 fn enemy_move_towards_player(
@@ -48,7 +123,7 @@ fn enemy_move_towards_player(
 ) {
     commands
         .entity(enemy.entity)
-        .insert(MoveTowards(s_player.entity()));
+        .insert(MoveTowards::Entity(s_player.entity()));
 }
 
 fn enemy_move_towards_closest_occluded_obstacle_bound_point(
@@ -103,19 +178,23 @@ fn enemy_move_towards_closest_occluded_obstacle_bound_point(
             continue;
         };
 
-        let Some(mut move_towards) = option_move_towards else {
+        let Some(move_towards) = option_move_towards else {
             commands
                 .entity(entity)
-                .insert(MoveTowards(*point_entity))
+                .insert(MoveTowards::Entity(*point_entity))
                 .remove::<Path>();
             continue;
         };
 
-        if move_towards.0 == *point_entity {
+        let MoveTowards::Entity(move_towards) = move_towards.into_inner() else {
+            continue;
+        };
+
+        if move_towards == point_entity {
             continue;
         }
 
-        move_towards.0 = *point_entity;
+        *move_towards = *point_entity;
         commands.entity(entity).remove::<Path>();
     }
 }

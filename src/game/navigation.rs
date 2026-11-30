@@ -1,11 +1,13 @@
 ﻿use crate::PausableSystems;
+use crate::game::enemy::PerceivedPlayerSenseOf;
 use crate::game::map::Ground;
 use crate::game::octree::{OctreeSystems, Tree, TreeElement};
 use crate::game::player::{Cursor, Player};
 use crate::game::{DespawnNextTick, GameLayer, GameplaySystems};
 use crate::screens::Screen;
 use avian3d::prelude::{
-    AngularVelocity, CollisionLayers, LinearVelocity, RigidBody, SpatialQuery, SpatialQueryFilter,
+    AngularVelocity, Collider, CollidingEntities, CollisionLayers, LinearVelocity, RigidBody,
+    Sensor, SpatialQuery, SpatialQueryFilter,
 };
 use bevy::camera::primitives::MeshAabb;
 use bevy::color::palettes;
@@ -19,6 +21,7 @@ use bevy_tweening::lens::{
 };
 use bevy_tweening::{Lens, Tween, TweenAnim, Tweenable};
 use enum_iterator::Sequence;
+use moonshine_kind::Instance;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{FRAC_PI_2, PI};
 use vleue_navigator::prelude::{ManagedNavMesh, NavMeshSettings, NavMeshUpdateMode};
@@ -29,8 +32,8 @@ pub fn plugin(app: &mut App) {
         Update,
         (
             (
-                create_obstacle_bound_points.before(OctreeSystems),
-                check_obstacle_bound_points_in_player_view.after(OctreeSystems),
+                create_obstacle_bound_points,
+                check_obstacle_bound_points_in_perceived_player_sense,
             )
                 .chain(),
             calculate_path_towards,
@@ -55,8 +58,25 @@ pub struct NavBevyMesh(pub Handle<Mesh>);
 #[type_path = "api"]
 pub struct Obstacle;
 
-#[derive(Component, Default, Clone)]
-pub struct Occluded;
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+#[relationship_target(relationship = OcclusionFrom)]
+pub struct OccludedFor(Vec<Entity>);
+
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+#[relationship(relationship_target = OccludedFor)]
+pub struct OcclusionFrom(Entity);
+
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+#[relationship(relationship_target = Occluded)]
+pub struct OcclusionTo(Entity);
+
+#[derive(Component, Reflect, FromTemplate)]
+#[reflect(Component)]
+#[relationship_target(relationship = OcclusionTo)]
+pub struct Occluded(Vec<Entity>);
 
 #[derive(Component, Default, Clone)]
 pub struct ObstacleBoundPoint;
@@ -67,8 +87,11 @@ pub struct Path {
     next: Vec<Vec3>,
 }
 
-#[derive(Component, FromTemplate)]
-pub struct MoveTowards(pub Entity);
+#[derive(Component, Clone)]
+pub enum MoveTowards {
+    Entity(Entity),
+    Position(Vec3),
+}
 
 #[derive(Resource)]
 struct Test {
@@ -216,11 +239,12 @@ fn create_obstacle_bound_points(
                 (vert_a * divisor as f32 + vert_b * (points - divisor) as f32) / points as f32;
 
             commands.spawn_scene(bsn! {
+                #ObstacleBoundPoint
                 DespawnOnExit<Screen>(Screen::Gameplay)
                 ObstacleBoundPoint
-                Occluded
-                TreeElement
-                Transform::from_translation(point - edge_normal)
+                Collider::sphere(0.1)
+                CollisionLayers::new(GameLayer::ObstacleBoundPoints, GameLayer::Default)
+                Transform::from_translation(point - edge_normal + Vec3::Y / 2.)
                 Mesh3d({test.mesh.clone()})
                 MeshMaterial3d<StandardMaterial>({test.default.clone()})
             });
@@ -232,64 +256,71 @@ fn create_obstacle_bound_points(
         .insert(NavBevyMesh(meshes.add(mesh)));
 }
 
-fn check_obstacle_bound_points_in_player_view(
+fn check_obstacle_bound_points_in_perceived_player_sense(
     mut commands: Commands,
     test: Res<Test>,
-    s_tree: Single<(&GlobalTransform, &Tree)>,
-    s_player: Single<&GlobalTransform, (With<Player>, Changed<GlobalTransform>)>,
+    q_perceived_player: Query<
+        (
+            Instance<PerceivedPlayerSenseOf>,
+            &GlobalTransform,
+            &CollidingEntities,
+        ),
+        Changed<CollidingEntities>,
+    >,
     q_obstacles: Query<Entity, With<Obstacle>>,
     mut q_obstacle_bound_points: Query<
-        (
-            Entity,
-            &mut MeshMaterial3d<StandardMaterial>,
-            &GlobalTransform,
-        ),
+        (&mut MeshMaterial3d<StandardMaterial>, &GlobalTransform),
         With<ObstacleBoundPoint>,
     >,
+    q_occlusions: Query<(Entity, &OcclusionFrom, &OcclusionTo)>,
     spatial_query: SpatialQuery,
 ) {
-    let (tree_transform, tree) = s_tree.into_inner();
+    for (player, player_transform, colliding_entities) in q_perceived_player.iter() {
+        info!("{:?}", colliding_entities.len());
+        for entity in colliding_entities.iter() {
+            let Ok((mut material, transform)) = q_obstacle_bound_points.get_mut(*entity) else {
+                continue;
+            };
 
-    let sphere = BoundingSphere::new(
-        (s_player.translation() - tree_transform.translation()) * tree.detail() as f32,
-        20. * tree.detail() as f32,
-    );
+            let start = transform.translation() + Vec3::Y;
+            let Ok(dir) =
+                Dir3::new(player_transform.translation() - (transform.translation() + Vec3::Y))
+            else {
+                continue;
+            };
 
-    let elements = tree
-        .data()
-        .intersect(&sphere)
-        .into_iter()
-        .flat_map(|id| Some(tree.data().get_element(id)?.entity))
-        .collect::<HashSet<_>>();
+            let Some(res) = spatial_query.cast_ray(
+                start,
+                dir,
+                100.,
+                false,
+                &SpatialQueryFilter::from_mask([GameLayer::Obstacles, GameLayer::Player]),
+            ) else {
+                continue;
+            };
 
-    for (entity, mut material, transform) in q_obstacle_bound_points
-        .iter_mut()
-        .filter(|(entity, _, _)| elements.contains(entity))
-    {
-        let start = transform.translation() + Vec3::Y;
-        let Ok(dir) = Dir3::new(s_player.translation() - (transform.translation() + Vec3::Y))
-        else {
-            continue;
-        };
+            if q_obstacles.contains(res.entity) {
+                commands.spawn_scene(bsn! {
+                    OcclusionFrom({*entity})
+                    OcclusionTo({player.entity()})
+                });
+                material.0 = test.valid.clone();
+                continue;
+            }
 
-        let Some(res) = spatial_query.cast_ray(
-            start,
-            dir,
-            100.,
-            false,
-            &SpatialQueryFilter::from_mask([GameLayer::Obstacles, GameLayer::Player]),
-        ) else {
-            continue;
-        };
+            material.0 = test.invalid.clone();
 
-        if q_obstacles.contains(res.entity) {
-            commands.entity(entity).insert(Occluded);
-            material.0 = test.valid.clone();
-            continue;
+            let Some(occlusion) = q_occlusions
+                .iter()
+                .find(|(_, occlusion_from, occlusion_to)| {
+                    occlusion_from.0 == *entity && occlusion_to.0 == player.entity()
+                })
+            else {
+                continue;
+            };
+
+            commands.entity(occlusion.0).despawn();
         }
-
-        commands.entity(entity).remove::<Occluded>();
-        material.0 = test.invalid.clone();
     }
 }
 
@@ -302,20 +333,23 @@ fn calculate_path_towards(
 ) {
     let navmesh = navmeshes.get(s_navmesh.1.id()).unwrap();
 
-    for (entity, transform, target_transform) in
-        q_moving
-            .iter()
-            .flat_map(|(entity, transform, move_towards, has_path)| {
-                match q_targets.get(move_towards.0) {
-                    Ok((target_transform, target_ref)) => (target_ref.is_changed() || !has_path)
-                        .then_some((entity, transform, target_transform)),
-                    Err(_) => None,
-                }
-            })
-    {
-        let relative_player_position = (transform.translation() - s_navmesh.0.translation()).xz();
-        let relative_cursor_position =
-            (target_transform.translation() - s_navmesh.0.translation()).xz();
+    for (entity, pos, target_pos) in q_moving.iter().flat_map(
+        |(entity, transform, move_towards, has_path)| match *move_towards {
+            MoveTowards::Entity(target_entity) => match q_targets.get(target_entity) {
+                Ok((target_transform, target_ref)) => (target_ref.is_changed() || !has_path)
+                    .then_some((
+                        entity,
+                        transform.translation(),
+                        target_transform.translation(),
+                    )),
+                Err(_) => None,
+            },
+            MoveTowards::Position(vec) if !has_path => Some((entity, transform.translation(), vec)),
+            _ => None,
+        },
+    ) {
+        let relative_player_position = (pos - s_navmesh.0.translation()).xz();
+        let relative_cursor_position = (target_pos - s_navmesh.0.translation()).xz();
 
         let Some(path) = navmesh.path(relative_player_position, relative_cursor_position) else {
             continue;
